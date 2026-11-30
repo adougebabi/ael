@@ -326,25 +326,12 @@ func (s *Service) syncDefinitionExpected(old Task, d Definition, raw []byte, exp
 	}
 	plan := MakePlan(&d)
 	plan.Revision = old.Plan.Revision + 1
-	boundary := d.Goal != old.Definition.Goal || !equivalent(d.Acceptance, old.Definition.Acceptance) || !equivalent(d.Risk, old.Definition.Risk) || old.PolicyHash != policyHash
-	boundary = boundary || d.Intent != old.Definition.Intent || d.Target != old.Definition.Target || d.Environment != old.Definition.Environment || !equivalent(d.NonGoals, old.Definition.NonGoals) || !equivalent(d.Scope, old.Definition.Scope)
+	changes := boundaryChanges(old.Definition, d, old.PolicyHash, policyHash)
+	boundary := len(changes) > 0
 	beforeChecks, afterChecks := semantic(old.Definition), semantic(d)
 	beforeChecks.Checks = nil
 	afterChecks.Checks = nil
 	checksOnly := equivalent(beforeChecks, afterChecks) && !hasWriter(old) && old.Candidate != "" && old.Step == "verify" && old.PolicyHash == policyHash
-	for _, c := range old.Definition.Checks {
-		if c.Required {
-			found := false
-			for _, newCheck := range d.Checks {
-				if newCheck.ID == c.ID && newCheck.Required {
-					found = true
-				}
-			}
-			if !found {
-				boundary = true
-			}
-		}
-	}
 	plan.Approved = !boundary && old.Plan.Approved
 	var t Task
 	e = s.Store.Write(func(tx *store.Tx) error {
@@ -385,10 +372,12 @@ func (s *Service) syncDefinitionExpected(old Task, d Definition, raw []byte, exp
 		t.Evidence = nil
 		t.Candidate = ""
 		t.Step = "define"
+		effects := &ConfirmationEffects{DiscardedEvidence: len(cur.Evidence), DiscardedCandidate: cur.Candidate != ""}
 		for i := range t.Attempts {
 			if t.Attempts[i].Status == "running" {
 				t.Attempts[i].Status = "interrupted"
 				t.Attempts[i].Reason = "definition changed; resume requires stopped-process acknowledgement"
+				effects.InterruptedAttempts++
 			}
 		}
 		t.Paused = hasWriter(old)
@@ -402,7 +391,7 @@ func (s *Service) syncDefinitionExpected(old Task, d Definition, raw []byte, exp
 		t.ContextAttempt = ""
 		t.Route = ""
 		if boundary {
-			t.Confirmation = &Confirmation{"revision", "acceptance, authorization or policy boundary changed; review exact revision and definition diff", d.Revision, plan.Revision, ""}
+			t.Confirmation = &Confirmation{Kind: "revision", Reason: "acceptance, authorization or policy boundary changed; review exact revision and definition diff", Revision: d.Revision, PlanRevision: plan.Revision, Changes: changes, Effects: effects}
 		} else {
 			t.Confirmation = nil
 			t.Step = "execute"
@@ -1304,7 +1293,7 @@ func (s *Service) submitTx(tx *store.Tx, sub Submission, evidence *Evidence, has
 				t.Step = "verify"
 			case "analysis":
 				if t.Plan.Preset == "strict" && !t.Plan.Approved {
-					t.Confirmation = &Confirmation{"plan", "approve strict plan before execution", t.Definition.Revision, t.Plan.Revision, candidate}
+					t.Confirmation = &Confirmation{Kind: "plan", Reason: "approve strict plan before execution", Revision: t.Definition.Revision, PlanRevision: t.Plan.Revision, Candidate: candidate}
 				}
 				if e = s.advance(tx, &t); e != nil {
 					return e
@@ -1428,7 +1417,7 @@ func (s *Service) advance(tx *store.Tx, t *Task) error {
 			t.Evidence = nil
 			t.Failure = "父级集成候选需重新核对：" + err.Error()
 			if t.Step == "delivery" && t.Delivery != nil {
-				t.Confirmation = &Confirmation{"delivery", "scope changed after delivery; reconcile the existing receipt before retry", t.Definition.Revision, t.Plan.Revision, t.Candidate}
+				t.Confirmation = &Confirmation{Kind: "delivery", Reason: "scope changed after delivery; reconcile the existing receipt before retry", Revision: t.Definition.Revision, PlanRevision: t.Plan.Revision, Candidate: t.Candidate}
 			}
 			return nil
 		}
@@ -1466,7 +1455,7 @@ func (s *Service) advance(tx *store.Tx, t *Task) error {
 			t.Evidence = nil
 			t.Failure = "父级集成候选已变化；保留历史结果并重新准备"
 			if t.Step == "delivery" && t.Delivery != nil {
-				t.Confirmation = &Confirmation{"delivery", "candidate changed after delivery; reconcile the existing receipt before retry", t.Definition.Revision, t.Plan.Revision, t.Candidate}
+				t.Confirmation = &Confirmation{Kind: "delivery", Reason: "candidate changed after delivery; reconcile the existing receipt before retry", Revision: t.Definition.Revision, PlanRevision: t.Plan.Revision, Candidate: t.Candidate}
 			}
 			return nil
 		}
@@ -1476,7 +1465,7 @@ func (s *Service) advance(tx *store.Tx, t *Task) error {
 			if i+1 < len(t.Plan.Steps) {
 				t.Step = t.Plan.Steps[i+1]
 				if t.Step == "delivery" {
-					t.Confirmation = &Confirmation{"delivery", "authorize exact candidate delivery", t.Definition.Revision, t.Plan.Revision, t.Candidate}
+					t.Confirmation = &Confirmation{Kind: "delivery", Reason: "authorize exact candidate delivery", Revision: t.Definition.Revision, PlanRevision: t.Plan.Revision, Candidate: t.Candidate}
 				}
 				return nil
 			}
@@ -1705,7 +1694,7 @@ func (s *Service) Resume(id, returnTo string, ack bool) (Next, error) {
 			}
 		}
 		if t.Step == "delivery" && t.Delivery == nil {
-			t.Confirmation = &Confirmation{"delivery", "unknown delivery outcome: reconcile existing run before retry", t.Definition.Revision, t.Plan.Revision, t.Candidate}
+			t.Confirmation = &Confirmation{Kind: "delivery", Reason: "unknown delivery outcome: reconcile existing run before retry", Revision: t.Definition.Revision, PlanRevision: t.Plan.Revision, Candidate: t.Candidate}
 		}
 		t.Paused = false
 		t.Blocker = nil

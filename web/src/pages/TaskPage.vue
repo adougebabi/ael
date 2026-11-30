@@ -33,6 +33,8 @@ import {
   rowState,
   rowSummary,
   familyRow,
+  boundaryFieldLabels,
+  boundaryDiff,
 } from "../display";
 import LoadState from "../components/LoadState.vue";
 import ActionDialog from "../components/ActionDialog.vue";
@@ -849,6 +851,23 @@ function checkReason(c: any) {
           <template v-if="!n.summary.requires_task_decision"><details v-if="situationFact.length>220" class="wb-situation-more"><summary>{{ situationFact.slice(0,220) }}… 完整情况</summary><p>{{ situationFact }}</p></details><p v-else>{{ situationFact }}</p></template>
           <section v-if="n.summary.requires_task_decision && t.confirmation" class="task-decision">
           <p>{{ blockerText(t.confirmation.reason, false) }}</p>
+          <div v-if="t.confirmation.changes?.length" class="decision-changes">
+            <h4>本次修订改动</h4>
+            <dl>
+              <template v-for="c in t.confirmation.changes" :key="c.field">
+                <dt>{{ boundaryFieldLabels[c.field] || c.field }}</dt>
+                <dd>
+                  <template v-if="c.field === 'policy'">项目策略已变更（{{ c.before || '未记录' }} → {{ c.after || '未记录' }}），请在项目设置核对。</template>
+                  <ul v-else>
+                    <li v-for="x in boundaryDiff(c).removed" :key="'r' + x" class="removed">− {{ x }}</li>
+                    <li v-for="x in boundaryDiff(c).added" :key="'a' + x" class="added">+ {{ x }}</li>
+                    <li v-if="!boundaryDiff(c).removed.length && !boundaryDiff(c).added.length" class="secondary">仅顺序或格式变化</li>
+                  </ul>
+                </dd>
+              </template>
+            </dl>
+            <p v-if="t.confirmation.effects" class="secondary">已产生的影响：<template v-if="t.confirmation.effects.interrupted_attempts">中断 {{ t.confirmation.effects.interrupted_attempts }} 个执行；</template><template v-if="t.confirmation.effects.discarded_evidence">作废 {{ t.confirmation.effects.discarded_evidence }} 条验收证据；</template><template v-if="t.confirmation.effects.discarded_candidate">已有候选需重新验证；</template>批准后从新定义继续。</p>
+          </div>
           <details><summary>决定对象与版本</summary><p>
             仅针对定义修订 {{ t.confirmation.definition_revision }}、计划修订
             {{ t.confirmation.plan_revision

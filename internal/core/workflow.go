@@ -235,3 +235,51 @@ func (s *Service) Progress(id, attempt, token string, p Progress) (Next, error) 
 		return tx.Event(id, "work_progress", p)
 	})
 }
+
+// boundaryChanges lists every acceptance, authorization or policy boundary
+// field that differs between two definition revisions. An empty result means
+// the revision may proceed without a human decision.
+func boundaryChanges(before, after Definition, beforePolicy, afterPolicy string) []ConfirmationChange {
+	var out []ConfirmationChange
+	add := func(field string, a, b any) {
+		if !equivalent(a, b) {
+			out = append(out, ConfirmationChange{Field: field, Before: a, After: b})
+		}
+	}
+	add("goal", before.Goal, after.Goal)
+	add("intent", before.Intent, after.Intent)
+	add("target", before.Target, after.Target)
+	add("environment", before.Environment, after.Environment)
+	add("scope", before.Scope, after.Scope)
+	add("non_goals", before.NonGoals, after.NonGoals)
+	add("acceptance", before.Acceptance, after.Acceptance)
+	add("risk", before.Risk, after.Risk)
+	var dropped []string
+	for _, c := range before.Checks {
+		if !c.Required {
+			continue
+		}
+		kept := false
+		for _, n := range after.Checks {
+			if n.ID == c.ID && n.Required {
+				kept = true
+			}
+		}
+		if !kept {
+			dropped = append(dropped, c.ID)
+		}
+	}
+	if len(dropped) > 0 {
+		out = append(out, ConfirmationChange{Field: "required_checks_removed", Before: dropped})
+	}
+	if beforePolicy != afterPolicy {
+		out = append(out, ConfirmationChange{Field: "policy", Before: shortHash(beforePolicy), After: shortHash(afterPolicy)})
+	}
+	return out
+}
+func shortHash(h string) string {
+	if len(h) > 12 {
+		return h[:12]
+	}
+	return h
+}

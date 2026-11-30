@@ -372,7 +372,7 @@ func (s *Service) recoverRecords() error {
 						t.Step = "execute"
 					}
 				}
-				t.Confirmation = &Confirmation{"restore", "checkpoint imported from project; review files and historical checks before resuming", d.Revision, r.Plan.Revision, ""}
+				t.Confirmation = &Confirmation{Kind: "restore", Reason: "checkpoint imported from project; review files and historical checks before resuming", Revision: d.Revision, PlanRevision: r.Plan.Revision, Candidate: ""}
 			}
 			// Do not publish the local recovery projection back into the imported file.
 			body, e := json.Marshal(t)

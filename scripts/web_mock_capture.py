@@ -144,6 +144,20 @@ create('mock-blocked', '同步财务系统汇率', '每周同步一次财务系�
 prepare('mock-blocked', ['确认汇率来源为财务系统导出接口。'])
 step('mock-blocked', '财务系统导出接口返回 403，当前凭据无读取权限。', status='blocked')
 
+# revised: the definition changed scope and acceptance while execute was
+# running, so the task waits for a human decision on the new revision.
+REVISED_ACCEPTANCE = ['生成的周报汇总文件存在且内容非空']
+create('mock-revised', '整合远端更新并推送周报', '把远端分支的最新周报模板合入，并推送已验收的周报。',
+       ['sh', '-c', 'test -s reports/weekly.md'], acceptance=REVISED_ACCEPTANCE)
+prepare('mock-revised', ['确认只合入模板改动，不动历史周报。'])
+cli('claim', '--task', 'mock-revised', '--executor', 'mock-capture-agent')
+revised = json.loads((out / 'protocol' / 'mock-revised-definition.json').read_text())
+revised['scope'] = ['reports', 'git:origin/main']
+revised['acceptance'] = REVISED_ACCEPTANCE + ['远端分支已包含本次周报提交']
+revised['checks'][0]['covers'] = revised['acceptance']
+cli('task', 'edit', '--task', 'mock-revised', '--file', put('mock-revised-edit', revised),
+    '--reason', '执行中发现需要推送到远端分支')
+
 
 def free_port():
     s = socket.socket()
@@ -189,7 +203,7 @@ try:
         'children': scrub(get('/api/tasks?view=workbench&parent=mock-queued&limit=8')),
         'task': {},
     }
-    ids = ['mock-queued', 'mock-running', 'mock-delivered', 'mock-failed', 'mock-awaiting-check', 'mock-long', 'mock-blocked']
+    ids = ['mock-queued', 'mock-running', 'mock-delivered', 'mock-failed', 'mock-awaiting-check', 'mock-long', 'mock-blocked', 'mock-revised']
     for id in ids:
         data['task'][id] = {
             'states': [snapshot(id)],

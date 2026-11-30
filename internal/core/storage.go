@@ -201,7 +201,7 @@ func (s *Service) Restore(from string) (any, error) {
 		if t.Status == "open" {
 			t.Paused = true
 			t.Plan.Approved = false
-			t.Confirmation = &Confirmation{"restore", "runtime restored; reconcile checkpoints, candidate and any delivery run before resuming", t.Definition.Revision, t.Plan.Revision, ""}
+			t.Confirmation = &Confirmation{Kind: "restore", Reason: "runtime restored; reconcile checkpoints, candidate and any delivery run before resuming", Revision: t.Definition.Revision, PlanRevision: t.Plan.Revision, Candidate: ""}
 		}
 	}
 	for rel := range manifest.Files {

@@ -125,6 +125,10 @@ export function blockerText(value: string, compact = true) {
   if (value === "restore the missing capability and prepare a stable candidate again") return "补齐缺失的能力，重新准备稳定候选";
   if (["verify", "execute", "analysis", "define", "integrate", "delivery"].includes(value)) return labels[value];
   if (labels[value]) return labels[value];
+  if (value === "acceptance, authorization or policy boundary changed; review exact revision and definition diff")
+    return "任务定义修订改动了验收、授权或策略边界，需核对下列改动后决定。";
+  if (value === "definition changed; resume requires stopped-process acknowledgement")
+    return "任务定义已修订，原执行被中断；确认旧进程已停止后才能恢复。";
   if (value.includes("approve strict plan before execution"))
     return "方案需要审阅当前定义与计划，批准后才可继续实施。";
   if (value === "runtime restored; reconcile checkpoints, candidate and any delivery run before resuming")
@@ -481,4 +485,31 @@ export function progressFacts(n: any) {
   const quiet = s.running && h.no_progress ? { minutes, threshold: Math.round((h.threshold_seconds || 0) / 60) } : null;
   const long = s.running && h.healthy_long && h.expected_until ? { until: h.expected_until } : null;
   return { owner, record, contact, quiet, long };
+}
+
+export const boundaryFieldLabels: Record<string, string> = {
+  goal: "交付目标",
+  intent: "任务意图",
+  target: "目标对象",
+  environment: "环境",
+  scope: "范围",
+  non_goals: "非目标",
+  acceptance: "验收条目",
+  risk: "风险",
+  required_checks_removed: "移除的必需检查",
+  policy: "项目策略",
+};
+export type BoundaryChange = { field: string; before?: unknown; after?: unknown };
+/** Splits a list-valued change into removed / kept / added items so a
+ * reviewer sees only what moved; scalar values are returned as one item. */
+export function boundaryDiff(c: BoundaryChange) {
+  const list = (v: unknown) => (v == null || v === "" ? [] : Array.isArray(v) ? v.map(String) : [String(v)]);
+  const before = list(c.before);
+  const after = list(c.after);
+  if (c.field === "goal") return { removed: before.map(goalLabel), added: after.map(goalLabel), kept: [] as string[] };
+  return {
+    removed: before.filter((x) => !after.includes(x)),
+    added: after.filter((x) => !before.includes(x)),
+    kept: before.filter((x) => after.includes(x)),
+  };
 }

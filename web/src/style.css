@@ -1926,3 +1926,13 @@ main { max-width: 1600px; margin: 0 auto; padding: 32px 38px 42px; }
 .task-children .actions details { padding:0;border:0;background:transparent; }
 .overview-review-check { padding:16px 0;border-bottom:1px solid var(--line); }
 .task-heading-actions { flex-wrap:wrap; }
+.task-decision .decision-changes { margin-block: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
+.task-decision .decision-changes h4 { font-size: 13px; margin: 0 0 6px; }
+.task-decision .decision-changes dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0; font-size: 13px; }
+.task-decision .decision-changes dt { color: var(--muted); }
+.task-decision .decision-changes dd { margin: 0; overflow-wrap: anywhere; }
+.task-decision .decision-changes dd > ul { list-style: none; margin: 0; padding: 0; }
+.task-decision .decision-changes dt, .task-decision .decision-changes dd, .task-decision .decision-changes dd li { margin: 0; padding: 0; font-size: 13px; line-height: 1.6; }
+.task-decision .decision-changes li.removed { color: var(--danger); text-decoration: line-through; }
+.task-decision .decision-changes li.added { color: var(--brand); }
+@media (max-width: 560px) { .task-decision .decision-changes dl { grid-template-columns: 1fr; } }

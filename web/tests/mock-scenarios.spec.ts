@@ -31,6 +31,22 @@ test("失败任务：概览直接给出卡点，日志在共享预览弹窗中�
   await expect(page.locator(".diag-row.open")).toContainText("验收检查 · report-file");
 });
 
+test("定义修订待决定：列出改动的边界字段、前后差异和已产生的影响", async ({ page }) => {
+  await scenario(page, "revised");
+  const decision = page.locator(".task-decision");
+  await expect(decision).toContainText("任务定义修订改动了验收、授权或策略边界");
+  const changes = decision.locator(".decision-changes");
+  await expect(changes.locator("dt")).toHaveText(["范围", "验收条目"]);
+  await expect(changes.locator("li.added")).toHaveText(["+ git:origin/main", "+ 远端分支已包含本次周报提交"]);
+  await expect(changes.locator("li.removed")).toHaveCount(0);
+  await expect(changes).toContainText("中断 1 个执行");
+  await expect(decision).not.toContainText("policy boundary changed");
+  await shot(page, "revised-decision");
+  await page.setViewportSize({ width: 390, height: 800 });
+  await noOverflow(page);
+  await shot(page, "revised-decision-narrow");
+});
+
 test("执行诊断：任务状态与单次执行结果分开，失败执行默认展开，原始内容按需读取", async ({ page }) => {
   await scenario(page, "mixed-calls");
   await expect(page.locator(".diag-task-state")).toContainText("任务：待修复");

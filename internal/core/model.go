@@ -191,6 +191,21 @@ type Confirmation struct {
 	Revision     int    `json:"definition_revision" yaml:"definition_revision"`
 	PlanRevision int    `json:"plan_revision" yaml:"plan_revision"`
 	Candidate    string `json:"candidate" yaml:"candidate"`
+	// Changes names each boundary field a definition revision changed, with
+	// its prior and new value, so a reviewer decides on the actual difference.
+	Changes []ConfirmationChange `json:"changes,omitempty" yaml:"changes,omitempty"`
+	// Effects records what the revision already invalidated.
+	Effects *ConfirmationEffects `json:"effects,omitempty" yaml:"effects,omitempty"`
+}
+type ConfirmationChange struct {
+	Field  string `json:"field" yaml:"field"`
+	Before any    `json:"before,omitempty" yaml:"before,omitempty"`
+	After  any    `json:"after,omitempty" yaml:"after,omitempty"`
+}
+type ConfirmationEffects struct {
+	InterruptedAttempts int `json:"interrupted_attempts,omitempty" yaml:"interrupted_attempts,omitempty"`
+	DiscardedEvidence   int `json:"discarded_evidence,omitempty" yaml:"discarded_evidence,omitempty"`
+	DiscardedCandidate  bool `json:"discarded_candidate,omitempty" yaml:"discarded_candidate,omitempty"`
 }
 type Approval struct {
 	Kind         string    `json:"kind" yaml:"kind"`

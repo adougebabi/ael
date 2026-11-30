@@ -96,6 +96,14 @@ func TestCandidateAndDefinitionInvalidation(t *testing.T) {
 	if n.Revision != 2 || n.Task.Confirmation == nil || len(n.Task.Evidence) != 0 {
 		t.Fatal(n)
 	}
+	// The reviewer is shown exactly which boundary changed and what it cost.
+	c := n.Task.Confirmation
+	if len(c.Changes) != 1 || c.Changes[0].Field != "acceptance" || !strings.Contains(fmt.Sprint(c.Changes[0].Before), "correct") || !strings.Contains(fmt.Sprint(c.Changes[0].After), "changed") {
+		t.Fatalf("boundary changes not recorded: %+v", c.Changes)
+	}
+	if c.Effects == nil || !c.Effects.DiscardedCandidate {
+		t.Fatalf("revision effects not recorded: %+v", c.Effects)
+	}
 	if _, e = s.Confirm(id, "revision", "approve", "reviewer", "ok", "", 1, 1); e == nil {
 		t.Fatal("old approval accepted")
 	}
