@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -775,5 +776,58 @@ func TestDeclaredCacheExclusionsPreserveRealInputIdentity(t *testing.T) {
 	os.WriteFile(filepath.Join(s.Root, ".ael/policy.yaml"), b, 0644)
 	if _, e = core.Fingerprint(s.Root); e == nil {
 		t.Fatal("policy can exclude itself")
+	}
+}
+
+func TestGitIgnoredUntrackedFilesAreNotCandidateInputs(t *testing.T) {
+	s := fixture(t)
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = s.Root
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	git("init", "-q")
+	git("config", "user.name", "isolated fixture")
+	git("config", "user.email", "fixture@example.invalid")
+	// The checkout ignores build output, logs, a virtualenv, and even .ael and
+	// AGENTS.md; the last two must stay inputs regardless.
+	os.WriteFile(filepath.Join(s.Root, ".gitignore"), []byte("build/\n*.log\n.venv/\n.ael/\nAGENTS.md\ntracked-but-ignored.txt\n"), 0644)
+	os.WriteFile(filepath.Join(s.Root, "tracked-but-ignored.txt"), []byte("v1"), 0644)
+	git("add", ".gitignore")
+	git("add", "-f", "tracked-but-ignored.txt")
+	git("commit", "-q", "-m", "fixture")
+	os.MkdirAll(filepath.Join(s.Root, ".venv"), 0755)
+	// An ignored symlink no longer aborts the snapshot.
+	os.Symlink("/usr/bin/python3", filepath.Join(s.Root, ".venv/python"))
+	before, e := core.Fingerprint(s.Root)
+	if e != nil {
+		t.Fatal(e)
+	}
+	os.MkdirAll(filepath.Join(s.Root, "build/deep"), 0755)
+	os.WriteFile(filepath.Join(s.Root, "build/deep/out.bin"), []byte("artifact"), 0644)
+	os.WriteFile(filepath.Join(s.Root, "debug.log"), []byte("noise"), 0644)
+	after, e := core.Fingerprint(s.Root)
+	if e != nil || before != after {
+		t.Fatal("ignored build output changed candidate", e)
+	}
+	for _, input := range []struct{ path, body string }{
+		{"untracked-source.go", "package source"},
+		{"tracked-but-ignored.txt", "v2"},
+		{".ael/knowledge/note.md", "changed knowledge"},
+		{"AGENTS.md", "changed entry"},
+	} {
+		os.MkdirAll(filepath.Dir(filepath.Join(s.Root, input.path)), 0755)
+		if err := os.WriteFile(filepath.Join(s.Root, input.path), []byte(input.body), 0644); err != nil {
+			t.Fatal(err)
+		}
+		next, e := core.Fingerprint(s.Root)
+		if e != nil || next == after {
+			t.Fatalf("%s must stay a candidate input: %v", input.path, e)
+		}
+		after = next
 	}
 }

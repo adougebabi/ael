@@ -55,8 +55,38 @@ type candidateSnapshot struct {
 	PolicyExclusions []string
 }
 
+// gitIgnoredExclusion marks, in a snapshot's exclusions, that untracked files
+// the repository itself declares ignored were left out. It is not a path, so
+// it never matches a leaf scope.
+const gitIgnoredExclusion = ":gitignored"
+
+// gitIgnoredPaths returns the untracked paths that the workspace's own Git
+// rules (.gitignore files and .git/info/exclude) declare ignored, as
+// workspace-relative slash paths. Ignored directories are reported once,
+// without their contents. Machine-wide Git configuration is not consulted, so
+// the result depends only on the checkout. Outside Git, or when Git cannot
+// answer, nothing is ignored and every file stays an input. Tracked files are
+// never reported, and .ael and AGENTS.md always stay inputs because policy and
+// knowledge live there even when a checkout ignores them.
+func gitIgnoredPaths(root string) map[string]bool {
+	raw, err := gitCommand(root, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory").Output()
+	if err != nil {
+		return nil
+	}
+	ignored := map[string]bool{}
+	for _, item := range bytes.Split(raw, []byte{0}) {
+		path := strings.TrimSuffix(string(item), "/")
+		if path == "" || path == "." || path == ".ael" || strings.HasPrefix(path, ".ael/") || path == "AGENTS.md" || path == ".." || strings.HasPrefix(path, "../") {
+			continue
+		}
+		ignored[path] = true
+	}
+	return ignored
+}
+
 // Fingerprint remains conservative. All regular files, including untracked
-// files, are inputs; the snapshot is also used to prove actual leaf changes.
+// files, are inputs unless the checkout's own Git rules ignore them; the
+// snapshot is also used to prove actual leaf changes.
 func Fingerprint(root string) (string, error) {
 	snapshot, err := captureCandidate(root)
 	return snapshot.Fingerprint, err
@@ -86,6 +116,8 @@ func captureCandidate(root string) (candidateSnapshot, error) {
 	}
 	var inputs []input
 	skipped := []string{}
+	ignored := gitIgnoredPaths(root)
+	ignoredSkipped := false
 	e := filepath.WalkDir(root, func(path string, d fs.DirEntry, e error) error {
 		if e != nil {
 			return e
@@ -95,6 +127,13 @@ func captureCandidate(root string) (candidateSnapshot, error) {
 			return e
 		}
 		if rel == "." {
+			return nil
+		}
+		if ignored[filepath.ToSlash(rel)] {
+			ignoredSkipped = true
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
 			return nil
 		}
 		for _, excluded := range policy.Exclude {
@@ -147,6 +186,9 @@ func captureCandidate(root string) (candidateSnapshot, error) {
 	})
 	if e != nil {
 		return candidateSnapshot{}, e
+	}
+	if ignoredSkipped {
+		skipped = append(skipped, gitIgnoredExclusion)
 	}
 	sort.Slice(inputs, func(i, j int) bool { return inputs[i].Path < inputs[j].Path })
 	b, _ := json.Marshal(inputs)

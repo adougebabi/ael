@@ -75,4 +75,4 @@ ael activate --project PATH --migration ID --approved-digest HASH --ack-drained
 
 proposal可声明paths及带references来源ID的review_note，附审阅解释并完整保留原文。规范继承不代表业务实现已经通过验收。文件链接能映射到现存项目文件或保留的历史产物，缺失链接继续明确报告。
 
-项目policy.yaml可明确声明candidate_exclude，避免缓存、虚拟环境和私有运行配置进入源码候选。不能排除policy/knowledge所在.ael或AGENTS入口；政策改变会使任务产生新修订并请求确认。
+在 Git 检出中，被检出自身 .gitignore 或 .git/info/exclude 忽略的未跟踪文件不进入源码候选（构建产物、缓存、虚拟环境等不再逐次读取哈希）；已跟踪文件、未忽略的未跟踪文件、.ael 与 AGENTS.md 始终是输入，本机全局 Git 配置不参与。项目policy.yaml还可明确声明candidate_exclude，排除未被忽略的缓存、虚拟环境和私有运行配置。不能排除policy/knowledge所在.ael或AGENTS入口；政策改变会使任务产生新修订并请求确认。
