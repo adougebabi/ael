@@ -4,6 +4,7 @@ import (
 	"ael/internal/core"
 	"ael/internal/store"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -274,6 +275,41 @@ func TestRemoteRunnerSubmitsFinalizedAttemptThroughTaskStateMachine(t *testing.T
 			})
 			if mismatch == nil || !strings.HasPrefix(mismatch.Error(), "CANDIDATE_CHANGED: ") || !strings.Contains(mismatch.Error(), "--return-to execute --expected-revision "+verifyRevision) || !strings.Contains(mismatch.Error(), candidate.ID[:12]) || len(strings.TrimPrefix(mismatch.Error(), "CANDIDATE_CHANGED: ")) > 500 {
 				t.Fatalf("verify candidate mismatch lacked recovery detail: %v", mismatch)
+			}
+			// A verifier on another machine that pulled the same commit sees the
+			// same content-addressed candidate: with open verification it claims
+			// from its own workspace; a single-flow owner's default keeps it out.
+			for _, verify := range []string{core.VerifyOpen, core.VerifyOwner} {
+				rollback := errors.New("fixture rollback")
+				current, err := service.Get(taskID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				err = service.Store.Write(func(tx *store.Tx) error {
+					current.Flow = &core.TaskFlow{Mode: core.FlowSingle, Verify: verify}
+					current.Owner = &core.TaskOwner{Runner: "runner-a", Since: time.Now().UTC(), Source: "claimed"}
+					raw, _ := json.Marshal(current)
+					if _, err := tx.Exec("UPDATE tasks SET body=? WHERE id=?", string(raw), taskID); err != nil {
+						return err
+					}
+					moved, attempt, err := service.RemoteClaimTx(tx, core.RemoteClaimInput{TaskID: taskID, ExpectedRevision: core.RemoteRevision(current), Runner: "runner-b", Workspace: "workspace-b", Candidate: candidate.ID, Token: "fixture-move"})
+					if verify == core.VerifyOwner {
+						if err == nil || !strings.HasPrefix(err.Error(), "TASK_BOUND") {
+							t.Errorf("owner-only verification admitted another runner: %v", err)
+						}
+						return rollback
+					}
+					if err != nil {
+						return err
+					}
+					if moved.CandidateWorkspace != "remote:runner-b/workspace-b" || !strings.HasPrefix(attempt.Unit, "check:") || moved.Owner.Runner != "runner-a" {
+						t.Errorf("verification did not move to the verifier's workspace: %q %q owner=%+v", moved.CandidateWorkspace, attempt.Unit, moved.Owner)
+					}
+					return rollback
+				})
+				if err != rollback {
+					t.Fatalf("verify %s: %v", verify, err)
+				}
 			}
 			verifyObservation := map[string]any{"task_id": taskID, "expected_revision": verifyRevision, "checkout_id": "checkout-a", "workspace_id": "workspace-a", "runner_id": "runner-a", "candidate": candidate, "operation_id": "verify-observe", "idempotency_key": "verify-observe"}
 			verifySeen := standaloneJSON(t, standaloneRequest(t, f.h, "POST", "/api/v1/projects/shared/candidates", verifyObservation, nil, "", f.uploader, "", "1"), http.StatusCreated)

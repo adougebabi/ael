@@ -151,7 +151,29 @@ with tempfile.TemporaryDirectory(prefix="ael-clone-runner-") as tmp:
             claim.chmod(0o600)
             received = command("runner","claim","--session","acceptance","--file",str(claim),"--out",str(tmp/"lease.json"))
             assert received["attempt"]["id"]
+
+            # Single-runner flow: the creating clone owns its task, another
+            # clone is turned away before doing any pre-claim work, and the
+            # owner walks the task with take / submit --continue.
+            _, other = create("runner-c")
+            stopped = other("runner","take","--task",task)
+            assert stopped["taken"] is False and stopped["owner"] == first["id"], stopped
+            other_task = "clone-handoff"
+            definition.write_text(json.dumps({"id":other_task,"title":"Second task","scope":["README.md"],"type":"bug","goal":"verified","acceptance":["works"]}))
+            command("task","create","--file",str(definition),"--operation-id","create-2","--idempotency-key","create-2")
+            assert other("runner","take","--task",other_task)["detail"].startswith("single-runner task owned by "+first["id"])
+            walked = [received["attempt"]["unit"]]
+            step = command("runner","submit","--session","acceptance","--lease-file",str(tmp/"lease.json"),"--status","pass","--summary","defined from a fresh checkout","--continue")
+            while step["continued"].get("taken"):
+                current = step["continued"]
+                walked.append(current["unit"])
+                assert current["owner"] == first["id"] and Path(current["lease_file"]).is_file(), current
+                assert len(json.dumps(current)) < 4096, "take output must stay compact"
+                step = command("runner","submit","--session","acceptance","--lease-file",current["lease_file"],"--status","pass","--summary","done: "+current["unit"],"--continue")
+            assert step["continued"]["next_action"] == "completed", step
+            assert walked == ["define","execute","check:review"], walked
+            assert command("runner","take","--task",other_task)["unit"] == "define"
             print(json.dumps({"source":str(source),"source_commit":head,"result":"PASS","runner_ids":[first["id"],second["id"]],
-                              "alias":first["alias"],"claimed":task}))
+                              "alias":first["alias"],"claimed":task,"walked":walked}))
         finally:
             server.terminate()

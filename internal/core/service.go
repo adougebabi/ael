@@ -154,6 +154,10 @@ func (s *Service) createTaskTx(tx *store.Tx, d Definition, membership *EpicMembe
 		return Task{}, Error("POLICY_CHANGED_DURING_PLAN", "retry with stable policy")
 	}
 
+	flow, e := s.creationFlow(tx, &d)
+	if e != nil {
+		return Task{}, e
+	}
 	plan := MakePlan(&d)
 	if e := Validate(d); e != nil {
 		return Task{}, e
@@ -175,6 +179,12 @@ func (s *Service) createTaskTx(tx *store.Tx, d Definition, membership *EpicMembe
 	b := definitionBytes(d)
 	now := time.Now().UTC()
 	t := Task{PolicyHash: policyHash, Definition: d, DefinitionHash: store.Hash(b), Plan: plan, Step: "define", Status: "open", Created: now, Updated: now, Attempts: []Attempt{}, Evidence: []Evidence{}, Approvals: []Approval{}, Feedback: []string{}}
+	if flow != nil {
+		t.Flow = flow
+		if flow.Mode == FlowSingle && s.remoteOperation != nil && s.remoteOperation.Runner != "" {
+			t.Owner = &TaskOwner{Runner: s.remoteOperation.Runner, Since: now, Source: "created"}
+		}
+	}
 	e = func() error {
 		if err := checkPlanActive(tx, d.Parent, planKey); err != nil {
 			return err
@@ -514,6 +524,17 @@ func (s *Service) Edit(id string, d Definition, reason string) (Next, error) {
 		return Next{}, Error("TERMINAL_TASK", "create linked feedback")
 	}
 	d.ID = id
+	if d.Flow != nil {
+		// A definition file may repeat the task's flow; changing it is a
+		// separate, definition-preserving operation.
+		if e = validateFlow(d.Flow); e != nil {
+			return Next{}, e
+		}
+		if old.Flow == nil || *d.Flow != *old.Flow {
+			return Next{}, Error("FLOW_EDIT_SEPARATE", "change the flow with `task flow`; it does not revise the definition")
+		}
+		d.Flow = nil
+	}
 	if _, e = s.syncDefinition(old, d, definitionBytes(d)); e != nil {
 		return Next{}, e
 	}

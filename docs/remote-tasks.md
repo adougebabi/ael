@@ -37,6 +37,23 @@ ael operation show --idempotency-key edit-parent-1 --json
 
 在线读取标记 `mode: remote`、`online: true` 和读取时间。网络中断时只有先前成功读取的缓存可显示，输出同时标记 `online: false`、`authoritative: false` 和 `cached_at`；写入返回 `REMOTE_UNAVAILABLE`，不会创建本地任务或声称完成。在线认证失败、令牌撤销或项目授权失败不会用缓存掩盖。若操作已提交但服务端文件投影有冲突，查询回执显示 `projection_blocked`，写入返回 `PROJECTION_BLOCKED`；需由服务端管理员保留冲突现场并核对自己的 pending outbox，恢复后再查询原操作。
 
+## 流程类型与负责人
+
+任务带有流程类型 `flow`，决定谁可以领取它的后续责任：
+
+| mode | 行为 |
+|---|---|
+| `single`（新任务默认） | 任务绑定一个负责 runner。clone 创建的任务绑定创建它的 runner；看板创建的任务由首次领取者绑定。define、analysis、execute 及验收失败后的修复只由负责人领取。`verify: owner`（默认）时验收也只由负责人领取，`verify: open` 时其他执行者可以领取验收，负责人不变。 |
+| `multi` | 各阶段都不绑定，任一具备能力的执行者领取。没有 flow 字段的旧任务按 multi 处理。 |
+
+创建时在定义 JSON 中写 `"flow": {"mode": "single", "verify": "open"}`；flow 和负责人是任务状态，不进入定义，也不改变定义版本或 hash。之后用 `ael task flow --task ID --mode single|multi [--verify owner|open] --reason R --expected-revision REV --operation-id OP --idempotency-key KEY` 修改；改为 multi 时释放当前负责人。非负责人的领取、排队或转交返回 `TASK_BOUND` 并写明负责人；`runner queue-list --state claimable --runner ID` 只对负责人列出该任务，`assignment` 显示 `bound`；父任务的 `runner next` 对非负责人返回 `wait_executor`。epic 拆出的叶子沿用父任务的 flow，由首次领取者绑定。
+
+负责人失联时由 reviewer/admin 在任务页「流程与负责人」中解除绑定（POST `/tasks/ID/unbind`，需浏览器会话；CLI 为 `task unbind --task ID --file PRIVATE_JSON --username U --password-stdin`，文件含 reason、expected_revision、operation_id、idempotency_key、可选 confirmed_stopped）。负责人仍持有的执行步骤会被收回并保留"原执行状态未知"，除非审核者确认其已停止；下一个领取者成为新负责人。
+
+验收换机器：候选 ID 只由仓库、commit 与文件清单决定。验收方拉取开发方提交的同一 commit，在干净工作区采集到相同候选后可直接领取验收，Server 把候选工作区移到验收方并记 `remote_verify_workspace_moved`，已有检查结果保持绑定同一候选。
+
+一步领取：`ael runner take --task ID` 在客户端依次执行 knowledge index、next、candidate capture、context publish 与 runner claim，自动生成操作键并把领取请求和租约保存在私有配置目录，只输出单元、验收项/检查定义、租约文件与提交命令。`runner submit ... --continue` 在提交成功后立即对同一任务执行 take；提交已记录而后续领取失败时，`continued.error` 给出原因，返回码仍为 0。
+
 ## 中心附件
 
 已连接项目可上传本机文件；Server 只收到文件名、内容及任务元数据，不读取或向其他客户端公开本机路径。以下示例的 `STATE_REVISION` 是 `task show --json` 返回的完整状态修订；任务已有候选时还须提供 `--candidate`，有对应 attempt 时可加 `--attempt`。

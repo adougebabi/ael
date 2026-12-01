@@ -56,6 +56,7 @@ import { submittedImplementation } from "../results";
 import CheckDetail from "../components/CheckDetail.vue";
 import StepBar from "../components/StepBar.vue";
 import QueueOwnership from "../components/QueueOwnership.vue";
+import TaskFlowOwner from "../components/TaskFlowOwner.vue";
 import { candidateMaterials, isImage, type Material } from "../materials";
 import TaskChildren from "../components/TaskChildren.vue";
 import EpicOverview from "../components/EpicOverview.vue";
@@ -904,6 +905,7 @@ function checkReason(c: any) {
             <template v-if="progress.record"><dt>最近记录</dt><dd>{{ progress.record }}</dd></template>
             <template v-if="progress.contact && n.summary.running"><dt>最近联系</dt><dd>{{ progress.contact }}</dd></template>
           </dl>
+          <TaskFlowOwner v-if="remoteProject && t.status === 'open' && n.summary.flow" :key="'flow-' + id" :task-id="id" :summary="n.summary" :revision="n.revision" @changed="load(true)" />
           <QueueOwnership v-if="remoteProject && t.status === 'open' && !n.summary.running" :key="'queue-' + id" :task-id="id" :summary="n.summary" @changed="load(true)" />
           <div v-if="progress.quiet" class="wb-situation-note warn" role="note"><strong>最近上报不等于在线状态</strong><p>距离最近一次有效进展已有 {{ progress.quiet.minutes }} 分钟{{ progress.quiet.threshold ? '，超过本项约定的 ' + progress.quiet.threshold + ' 分钟' : '' }}。当前只能确认没有新进展；不能据此判断进程已经退出，也不能标记任务失败。</p></div>
           <div v-else-if="progress.long" class="wb-situation-note" role="note"><strong>已声明的长耗时工作</strong><p>执行者声明预计 {{ stamp(progress.long.until) }} 前完成；在此之前没有新进展不视为异常，也不代表执行者在线。</p></div>

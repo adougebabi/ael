@@ -152,7 +152,7 @@ func (p *portableStore) listQueue(principal standalonePrincipal, runnerID, state
 	if state == "" {
 		state = "all"
 	}
-	if state != "all" && state != "unassigned" && state != "queued" && state != "started" && state != "claimable" {
+	if state != "all" && state != "unassigned" && state != "queued" && state != "started" && state != "claimable" && state != "bound" {
 		return nil, errors.New("QUEUE_INVALID")
 	}
 	var runner queueRunner
@@ -200,10 +200,10 @@ func (p *portableStore) listQueue(principal standalonePrincipal, runnerID, state
 		if err != nil {
 			return nil, err
 		}
-		item := map[string]any{"task_id": summary.ID, "title": summary.Title, "step": summary.Step, "board": summary.Board, "next_action": summary.Action, "blocking_reasons": summary.Reasons, "assignment": summary.Assignment, "queue": summary.Queue, "runnable": summary.Runnable, "claimable": summary.Claimable, "executors": summary.Executors}
+		item := map[string]any{"task_id": summary.ID, "title": summary.Title, "step": summary.Step, "board": summary.Board, "next_action": summary.Action, "blocking_reasons": summary.Reasons, "assignment": summary.Assignment, "queue": summary.Queue, "runnable": summary.Runnable, "claimable": summary.Claimable, "executors": summary.Executors, "flow": summary.Flow, "owner": summary.Owner}
 		mine := summary.Claimable
 		if runner.ID != "" {
-			mine = summary.Runnable && (summary.Assignment == "unassigned" || (summary.Queue != nil && summary.Queue.Permits(runner.ID, runner.Actor)))
+			mine = summary.Runnable && (summary.Assignment == "unassigned" || (summary.Queue != nil && summary.Queue.Permits(runner.ID, runner.Actor)) || (summary.Assignment == "bound" && summary.Owner != nil && summary.Owner.Runner == runner.ID))
 			item["claimable_for_runner"] = mine
 		}
 		if summary.Assignment != "" {
@@ -213,7 +213,7 @@ func (p *portableStore) listQueue(principal standalonePrincipal, runnerID, state
 			counts["claimable"]++
 		}
 		switch state {
-		case "unassigned", "queued", "started":
+		case "unassigned", "queued", "started", "bound":
 			if summary.Assignment != state {
 				continue
 			}

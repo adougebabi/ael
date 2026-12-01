@@ -47,7 +47,7 @@ export function connectDashboard(project: Project | null, csrf = "", expired?: (
       } else if (url.pathname === "/api/action" && ["review_result", "review_pending", "review_confirm", "review_resume"].includes(input.action)) {
         endpoint = `/api/v1/projects/${encodeURIComponent(project.id)}/reviews`;
       } else {
-        if (url.pathname !== "/api/action" || !["pause", "cancel", "confirm", "resume"].includes(input.action)) throw new ApiError("REMOTE_ACTION_UNAVAILABLE", "此操作需要对应执行者权限与责任。");
+        if (url.pathname !== "/api/action" || !["pause", "cancel", "confirm", "resume", "unbind", "flow"].includes(input.action)) throw new ApiError("REMOTE_ACTION_UNAVAILABLE", "此操作需要对应执行者权限与责任。");
         endpoint = `/api/v1/projects/${encodeURIComponent(project.id)}/tasks/${encodeURIComponent(input.id)}/${input.action}`;
         const key = input.request_key || crypto.randomUUID();
         payload = {
@@ -57,6 +57,8 @@ export function connectDashboard(project: Project | null, csrf = "", expired?: (
             definition_revision: input.revision, plan_revision: input.plan_revision,
           } : {}),
           ...(input.action === "resume" ? { return_to: input.unit, ack_stopped: input.ack_stopped } : {}),
+          ...(input.action === "unbind" ? { confirmed_stopped: !!input.confirmed_stopped } : {}),
+          ...(input.action === "flow" ? { flow: input.flow } : {}),
         };
       }
     }

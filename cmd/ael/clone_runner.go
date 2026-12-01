@@ -152,8 +152,13 @@ func (r cloneRunner) defaults(cmd string, a args) {
 		}
 	}
 	switch cmd {
-	case "session start", "recovery save", "runner show", "runner next", "runner claim", "runner recover", "runner queue":
+	case "session start", "recovery save", "runner show", "runner next", "runner claim", "runner recover", "runner queue", "task create":
 		set("runner", r.ID)
+	case "runner take":
+		set("runner", r.ID)
+		set("checkout", r.ID)
+		set("workspace", r.ID)
+		set("repository", r.Repository)
 	case "candidate capture":
 		set("runner", r.ID)
 		set("checkout", r.ID)

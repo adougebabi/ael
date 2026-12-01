@@ -115,7 +115,10 @@ type TaskSummary struct {
 	CurrentRuns          map[string]CheckExecution `json:"-"`
 	// Remote collaboration marker, independent from Step/Board: unassigned
 	// (AEL holds no record), queued, or started (an Attempt holds it).
+	// Assignment is unassigned, queued, bound (single-flow owner) or started.
 	Assignment string       `json:"assignment,omitempty"`
+	Flow       *TaskFlow    `json:"flow,omitempty"`
+	Owner      *TaskOwner   `json:"owner,omitempty"`
 	Queue      *QueueRecord `json:"queue,omitempty"`
 	// Claimable: unassigned and the current facts allow an ordinary claim.
 	Claimable bool `json:"claimable,omitempty"`
@@ -138,6 +141,10 @@ func (s *Service) summarize(n Next, includeEpic bool) (TaskSummary, error) {
 		r.Health = &health
 	}
 	r.Parent = t.Definition.Parent
+	if t.Flow != nil {
+		flow := t.EffectiveFlow()
+		r.Flow, r.Owner = &flow, t.Owner
+	}
 	if t.EpicMembership != nil {
 		r.Parent = t.EpicMembership.Parent
 	}

@@ -17,6 +17,9 @@ type RemoteOperation struct {
 	Expected    string
 	Actor       string
 	ReleasePlan string
+	// Runner is the authenticated caller's own runner, when it named one; a
+	// single-flow task it creates is bound to it.
+	Runner string
 }
 
 type RemoteOperationReceipt struct {

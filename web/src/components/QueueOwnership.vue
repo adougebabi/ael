@@ -56,7 +56,7 @@ async function submit() {
 }
 </script>
 <template>
-  <section v-if="summary?.assignment && (summary.assignment !== 'started' || error)" class="wb-queue" aria-label="排队安排" data-testid="queue-ownership">
+  <section v-if="summary?.assignment && ((summary.assignment !== 'started' && summary.assignment !== 'bound') || error)" class="wb-queue" aria-label="排队安排" data-testid="queue-ownership">
     <template v-if="q">
       <div class="wb-queue-head">
         <span class="avatar gray">{{ queueLabel(q).slice(0, 1).toUpperCase() }}</span>

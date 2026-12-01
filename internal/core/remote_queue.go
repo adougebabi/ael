@@ -216,6 +216,9 @@ func (s *Service) QueueEnqueueTx(tx *store.Tx, in QueueInput) (QueueRecord, erro
 	if t.Step == "delivery" {
 		return record, Error("DELIVERY_MANUAL_REQUIRED", "delivery is not queued for an executor")
 	}
+	if !t.FlowPermits(in.Runner) {
+		return record, flowBoundError(t)
+	}
 	for _, a := range t.Attempts {
 		if a.Status == "running" || a.Status == "interrupted" {
 			return record, Error("QUEUE_STARTED", "the task already has an execution responsibility "+a.ID)
@@ -303,6 +306,9 @@ func (s *Service) QueueTransferTx(tx *store.Tx, taskID, holder, expectedVersion 
 	if to.Runner == current.Runner {
 		return QueueRecord{}, Error("QUEUE_INVALID", "target already holds the queue record")
 	}
+	if !t.FlowPermits(to.Runner) {
+		return QueueRecord{}, flowBoundError(t)
+	}
 	var handoff string
 	if err = tx.Row("SELECT body FROM metadata WHERE key=?", "remote-recovery-target:"+taskID).Scan(&handoff); err != nil && err != sql.ErrNoRows {
 		return QueueRecord{}, err
@@ -345,6 +351,10 @@ func (s *Service) queueSummary(t *Task, r *TaskSummary) error {
 		if a.Status == "running" || a.Status == "interrupted" {
 			r.Assignment = "started"
 		}
+	}
+	if r.Assignment == "unassigned" && t.FlowBound() {
+		// Reserved for the owner by the task's flow, not by a queue marker.
+		r.Assignment = "bound"
 	}
 	r.Runnable = r.Assignment != "started" && handoff == "" && QueueRunnable(*r)
 	r.Claimable = r.Runnable && r.Assignment == "unassigned"

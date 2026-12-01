@@ -89,6 +89,9 @@ type Definition struct {
 	Revision          int                `json:"definition_revision" yaml:"definition_revision"`
 	MaxRetries        int                `json:"max_retries" yaml:"max_retries"`
 	MaxSeconds        int                `json:"max_seconds" yaml:"max_seconds"`
+	// Flow is accepted on creation only and moved onto the task; it is never
+	// part of the stored definition or its hash. Change it with SetFlow.
+	Flow *TaskFlow `json:"flow,omitempty" yaml:"flow,omitempty"`
 }
 type Plan struct {
 	Revision int      `json:"revision" yaml:"revision"`
@@ -270,6 +273,9 @@ type Task struct {
 	Feedback            []string                `json:"feedback" yaml:"feedback"`
 	History             *RecordHistory          `json:"history,omitempty" yaml:"history,omitempty"`
 	TimeLimitSeconds    *int                    `json:"time_limit_seconds,omitempty" yaml:"time_limit_seconds,omitempty"`
+	// Flow and Owner decide who may take the next responsibility (flow.go).
+	Flow  *TaskFlow  `json:"flow,omitempty" yaml:"flow,omitempty"`
+	Owner *TaskOwner `json:"owner,omitempty" yaml:"owner,omitempty"`
 }
 type Next struct {
 	RecoveryAction string          `json:"recovery_action,omitempty"`

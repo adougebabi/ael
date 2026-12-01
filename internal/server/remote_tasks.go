@@ -29,6 +29,10 @@ type remoteTaskMutation struct {
 	Candidate          string          `json:"candidate,omitempty"`
 	DefinitionRevision int             `json:"definition_revision,omitempty"`
 	PlanRevision       int             `json:"plan_revision,omitempty"`
+	// Runner is the caller's own runner on create; a single-flow task is bound to it.
+	Runner           string         `json:"runner,omitempty"`
+	Flow             *core.TaskFlow `json:"flow,omitempty"`
+	ConfirmedStopped bool           `json:"confirmed_stopped,omitempty"`
 }
 
 type remoteNextView struct {
@@ -114,7 +118,13 @@ func standaloneTaskError(w http.ResponseWriter, err error) {
 		standaloneFail(w, http.StatusNotFound, "TASK_NOT_FOUND")
 		return
 	}
-	for _, code := range []string{"REVISION_CONFLICT", "IDEMPOTENCY_CONFLICT", "TASK_EXISTS", "REMOTE_OPERATION_REPLAY", "TERMINAL_TASK", "PLAN_DIGEST_MISMATCH", "PLAN_PARENT_CHANGED", "PLAN_TASK_CHANGED", "PLAN_STALE_TASK", "PLAN_APPLY_IN_PROGRESS", "PLAN_APPLY_INCOMPLETE", "REMOTE_CANDIDATE_REQUIRED", "CONFIRMATION_VERSION_MISMATCH", "CANDIDATE_CHANGED", "IMPORT_SOURCE_UNKNOWN", "IMPORT_PAUSE_PROTECTED", "IMPORT_CONTEXT_REQUIRED"} {
+	for _, code := range []string{"INVALID_FLOW", "REASON_REQUIRED"} {
+		if strings.HasPrefix(err.Error(), code+":") {
+			standaloneFail(w, http.StatusBadRequest, code)
+			return
+		}
+	}
+	for _, code := range []string{"TASK_NOT_BOUND", "FLOW_UNCHANGED", "FLOW_EDIT_SEPARATE", "REVISION_CONFLICT", "IDEMPOTENCY_CONFLICT", "TASK_EXISTS", "REMOTE_OPERATION_REPLAY", "TERMINAL_TASK", "PLAN_DIGEST_MISMATCH", "PLAN_PARENT_CHANGED", "PLAN_TASK_CHANGED", "PLAN_STALE_TASK", "PLAN_APPLY_IN_PROGRESS", "PLAN_APPLY_INCOMPLETE", "REMOTE_CANDIDATE_REQUIRED", "CONFIRMATION_VERSION_MISMATCH", "CANDIDATE_CHANGED", "IMPORT_SOURCE_UNKNOWN", "IMPORT_PAUSE_PROTECTED", "IMPORT_CONTEXT_REQUIRED"} {
 		if strings.HasPrefix(err.Error(), code+":") {
 			standaloneFail(w, http.StatusConflict, code)
 			return
@@ -134,7 +144,9 @@ func (h *standaloneHandler) remoteTasks(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	confirming := r.Method == http.MethodPost && len(parts) == 2 && parts[1] == "confirm"
-	if confirming {
+	// Releasing an owner is a human decision, like a confirmation.
+	unbinding := r.Method == http.MethodPost && len(parts) == 2 && parts[1] == "unbind"
+	if confirming || unbinding {
 		if len(principal.CSRFHash) == 0 || (role != "admin" && role != "reviewer") {
 			standaloneFail(w, http.StatusForbidden, "FORBIDDEN")
 			return
@@ -258,7 +270,7 @@ func (h *standaloneHandler) remoteTasks(w http.ResponseWriter, r *http.Request, 
 		h.remoteIntegrate(w, r, principal, project, parts[0], service)
 		return
 	}
-	allowed := map[string]bool{"reconcile-import": true, "edit": true, "pause": true, "cancel": true, "resume": true, "link": true, "confirm": true}
+	allowed := map[string]bool{"reconcile-import": true, "edit": true, "pause": true, "cancel": true, "resume": true, "link": true, "confirm": true, "flow": true, "unbind": true}
 	if len(parts) == 2 && parts[1] == "review-brief" && r.Method == http.MethodPost {
 		h.remoteReviewBrief(w, r, principal, project, parts[0], service)
 		return
@@ -325,6 +337,15 @@ func (h *standaloneHandler) remoteTasks(w http.ResponseWriter, r *http.Request, 
 		taskID = parts[0]
 	}
 	op := core.RemoteOperation{ID: input.OperationID, Key: input.IdempotencyKey, RequestHash: hash, TaskID: taskID, Expected: input.ExpectedRevision, Actor: principal.Username}
+	if action == "create" && input.Runner != "" {
+		// Bind only to a runner this credential owns; never to a name it typed.
+		var actor string
+		if !standaloneID.MatchString(input.Runner) || service.Store.DB.QueryRow("SELECT actor FROM remote_runners WHERE id=?", input.Runner).Scan(&actor) != nil || actor != principal.UserID {
+			standaloneFail(w, http.StatusBadRequest, "RUNNER_INVALID")
+			return
+		}
+		op.Runner = input.Runner
+	}
 	guarded := service.WithRemoteOperation(op)
 	switch {
 	case action == "create":
@@ -341,6 +362,14 @@ func (h *standaloneHandler) remoteTasks(w http.ResponseWriter, r *http.Request, 
 		_, err = guarded.ReconcileImport(taskID, input.ContextID, input.Reason, input.Start)
 	case confirming:
 		_, err = guarded.Confirm(taskID, input.Kind, input.Decision, principal.Username, input.Reason, input.Candidate, input.DefinitionRevision, input.PlanRevision)
+	case strings.HasPrefix(action, "flow:"):
+		if input.Flow == nil {
+			standaloneFail(w, http.StatusBadRequest, "INVALID_FLOW")
+			return
+		}
+		_, err = guarded.SetFlow(taskID, *input.Flow, input.Reason)
+	case unbinding:
+		_, err = guarded.Unbind(taskID, input.Reason, principal.Username, input.ConfirmedStopped)
 	case strings.HasPrefix(action, "link:"):
 		required := true
 		if input.Required != nil {

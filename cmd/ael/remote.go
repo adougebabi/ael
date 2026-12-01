@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -135,7 +136,7 @@ func remoteCommand(cmd string, a args, binding remote.Binding) (any, error) {
 		"runner register":      {"file", "operation-id", "idempotency-key"},
 		"runner claim":         {"runner", "file", "out", "owner-pid"},
 		"runner heartbeat":     {"runner", "file", "lease-file"}, "runner progress": {"runner", "file", "lease-file"},
-		"runner observe": {"runner", "file", "repository", "lease-file"}, "runner submit": {"runner", "file", "lease-file", "repository", "artifacts-dir", "dry-run", "status", "summary", "method", "exit-code", "inputs", "candidate", "operation-id", "idempotency-key"},
+		"runner observe": {"runner", "file", "repository", "lease-file"}, "runner submit": {"runner", "file", "lease-file", "repository", "artifacts-dir", "dry-run", "status", "summary", "method", "exit-code", "inputs", "candidate", "operation-id", "idempotency-key", "continue", "owner-pid"},
 		"runner interrupt": {"runner", "file", "lease-file"}, "runner show": {"runner"},
 		"runner next": {"runner", "parent"}, "runner receipt": {"runner", "idempotency-key"},
 		"runner queue":          {"runner", "task", "expected-version", "scope", "reason", "file", "operation-id", "idempotency-key"},
@@ -145,7 +146,10 @@ func remoteCommand(cmd string, a args, binding remote.Binding) (any, error) {
 		"runner run":            {"file", "task", "parent"},
 		"runner resume-result":  {"file", "pending"},
 		"runner recover-claim":  {"file", "claim"},
-		"task create":           {"file", "operation-id", "idempotency-key", "expected-revision"},
+		"task create":           {"file", "runner", "operation-id", "idempotency-key", "expected-revision"},
+		"task flow":             {"task", "mode", "verify", "reason", "operation-id", "idempotency-key", "expected-revision"},
+		"task unbind":           {"task", "file", "username", "password-stdin"},
+		"runner take":           {"task", "runner", "parent", "out", "owner-pid", "repository", "checkout", "workspace"},
 		"task edit":             {"task", "file", "reason", "operation-id", "idempotency-key", "expected-revision"},
 		"task pause":            {"task", "reason", "operation-id", "idempotency-key", "expected-revision"},
 		"task cancel":           {"task", "reason", "operation-id", "idempotency-key", "expected-revision"},
@@ -157,6 +161,11 @@ func remoteCommand(cmd string, a args, binding remote.Binding) (any, error) {
 	}
 	commandFlags, supported := flags[cmd]
 	if !supported {
+		for known := range flags {
+			if rest, ok := strings.CutPrefix(cmd, known+" "); ok {
+				return nil, core.Error("UNEXPECTED_ARGUMENT", "`"+known+"` does not take positional argument "+strconv.Quote(rest)+"; pass values as flags, for example --task ID")
+			}
+		}
 		return nil, core.Error("REMOTE_COMMAND_UNSUPPORTED", "this command is not available for the remote authority; local fallback is disabled")
 	}
 	allowed := map[string]bool{"session": true, "project": true, "config-dir": true, "json": true, "verbose": true, "no-color": true}
@@ -179,7 +188,13 @@ func remoteCommand(cmd string, a args, binding remote.Binding) (any, error) {
 		return nil, err
 	}
 	project, id := a.get("project", "."), a.get("task", "")
-	if cmd == "task confirm" || cmd == "task review" || cmd == "finding review" {
+	if cmd == "runner take" {
+		return runnerTake(a, config)
+	}
+	if cmd == "runner submit" && a.has("continue") {
+		return submitAndContinue(a, config, func(a args) (any, error) { return remoteRunnerCommand(cmd, a, config, project, binding) })
+	}
+	if cmd == "task confirm" || cmd == "task review" || cmd == "finding review" || cmd == "task unbind" {
 		return remoteDecision(cmd, a, config, project, binding)
 	}
 	if cmd == "runner keepalive" {
@@ -297,7 +312,7 @@ func remoteCommand(cmd string, a args, binding remote.Binding) (any, error) {
 		method = http.MethodPost
 		path = "/tasks/" + url.PathEscape(id) + "/review-failure"
 		payload = map[string]any{"review": review, "expected_revision": a.get("expected-revision", ""), "operation_id": a.get("operation-id", ""), "idempotency_key": a.get("idempotency-key", "")}
-	case "task create", "task edit", "task pause", "task cancel", "resume", "task link", "task reconcile-import":
+	case "task create", "task edit", "task pause", "task cancel", "resume", "task link", "task reconcile-import", "task flow":
 		method = http.MethodPost
 		expected := a.get("expected-revision", "")
 		if cmd == "task create" && expected == "" {
@@ -316,11 +331,22 @@ func remoteCommand(cmd string, a args, binding remote.Binding) (any, error) {
 			}
 			mutation["definition"] = definition
 			if cmd == "task create" {
+				if runner := a.get("runner", ""); runner != "" {
+					mutation["runner"] = runner
+				}
 				path = "/tasks"
 			} else {
 				path = "/tasks/" + url.PathEscape(id) + "/edit"
 				mutation["reason"] = a.get("reason", "")
 			}
+		case "task flow":
+			mode := a.get("mode", "")
+			if mode == "" {
+				return nil, core.Error("INVALID_FLOW", "provide --mode single|multi")
+			}
+			path = "/tasks/" + url.PathEscape(id) + "/flow"
+			mutation["flow"] = core.TaskFlow{Mode: mode, Verify: a.get("verify", "")}
+			mutation["reason"] = a.get("reason", "")
 		case "task pause", "task cancel":
 			path = "/tasks/" + url.PathEscape(id) + "/" + strings.TrimPrefix(cmd, "task ")
 			mutation["reason"] = a.get("reason", "")

@@ -548,6 +548,9 @@ func (s *Service) chooseWorkTx(tx *store.Tx, req WorkRequest) (WorkResult, error
 			return workStopped(req, "wait_executor", "leaf already has an active attempt", t, ""), nil
 		}
 	}
+	if req.Runner != "" && !t.FlowPermits(req.Runner) {
+		return workStopped(req, "wait_executor", "leaf is a single-runner task owned by "+t.Owner.Runner, t, ""), nil
+	}
 	if t.Paused {
 		return workStopped(req, "wait_environment", t.Failure, t, ""), nil
 	}

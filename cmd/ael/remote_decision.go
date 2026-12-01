@@ -32,6 +32,9 @@ func remoteDecision(cmd string, a args, config, project string, binding remote.B
 		if cmd == "finding review" {
 			field, collection, action = "finding", "findings", "decisions"
 		}
+		if cmd == "task unbind" {
+			action = "unbind"
+		}
 		id := a.get(field, "")
 		if id == "" || strings.ContainsAny(id, "/\\?#") || id == "." || id == ".." {
 			return nil, core.Error("DECISION_TARGET_REQUIRED", "provide the reviewed "+field+" ID")

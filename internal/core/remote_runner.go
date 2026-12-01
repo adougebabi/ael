@@ -80,6 +80,9 @@ func (s *Service) RemoteClaimTx(tx *store.Tx, input RemoteClaimInput) (Task, Att
 	if queued != nil && !queued.Permits(input.Runner, input.Actor) {
 		return task, attempt, QueueReservedError(*queued)
 	}
+	if !task.FlowPermits(input.Runner) {
+		return task, attempt, flowBoundError(task)
+	}
 	parentCheck := task.Definition.Type == "epic"
 	if parentCheck {
 		if task.Step != "verify" || task.Integration == nil {
@@ -130,13 +133,18 @@ func (s *Service) RemoteClaimTx(tx *store.Tx, input RemoteClaimInput) (Task, Att
 	if input.ReviewerOnly && task.Step != "verify" {
 		return task, attempt, Error("FORBIDDEN", "reviewer may only claim checks")
 	}
-	unit := task.Step
+	unit, movedFrom := task.Step, ""
 	if task.Step == "verify" {
 		if task.Candidate == "" || task.Candidate != input.Candidate {
 			return task, attempt, Error("CANDIDATE_CHANGED", verifyCandidateChangedDetail(task, input.Candidate))
 		}
+		// The candidate ID is content-addressed (repository, commit, staged
+		// objects and file manifest; never paths or machines), and it matched
+		// above. A verifier that pulled the same commit therefore checks the
+		// very content that was produced, so it may verify from its own
+		// workspace. Evidence already recorded stays bound to that candidate.
 		if task.CandidateWorkspace != "remote:"+input.Runner+"/"+input.Workspace {
-			return task, attempt, Error("REMOTE_WORKSPACE_MISMATCH", "verify in the producing runner workspace")
+			movedFrom = task.CandidateWorkspace
 		}
 		unit = ""
 		for _, check := range task.Definition.Checks {
@@ -174,7 +182,7 @@ func (s *Service) RemoteClaimTx(tx *store.Tx, input RemoteClaimInput) (Task, Att
 	}
 	for _, old := range task.Attempts {
 		if old.Status == "running" || old.Status == "interrupted" {
-			return task, attempt, Error("CLAIM_CONFLICT", "active or interrupted attempt requires recovery")
+			return task, attempt, Error("CLAIM_CONFLICT", claimConflictDetail(task.Definition.ID, old, input.Runner, time.Now().UTC()))
 		}
 	}
 	if timeBudgetExhausted(&task) {
@@ -188,6 +196,15 @@ func (s *Service) RemoteClaimTx(tx *store.Tx, input RemoteClaimInput) (Task, Att
 	attempt = Attempt{DefinitionRevision: task.Definition.Revision, PlanRevision: task.Plan.Revision, ID: ID("AT-"), Unit: unit, Executor: input.Runner, Workspace: "remote:" + input.Runner + "/" + input.Workspace, Input: input.Candidate, Started: now, LastContact: &now, Lease: now.Add(duration), Token: input.Token, Fence: len(task.Attempts) + 1, Status: "running"}
 	if _, err = tx.Exec("DELETE FROM metadata WHERE key=?", "remote-recovery-target:"+input.TaskID); err != nil {
 		return task, Attempt{}, err
+	}
+	if err = bindOwnerOnClaim(tx, &task, input.Runner, now); err != nil {
+		return task, Attempt{}, err
+	}
+	if movedFrom != "" {
+		task.CandidateWorkspace = attempt.Workspace
+		if err = tx.Event(task.Definition.ID, "remote_verify_workspace_moved", map[string]string{"runner": input.Runner, "candidate": input.Candidate}); err != nil {
+			return task, Attempt{}, err
+		}
 	}
 	task.Basis = slices.Clone(input.Basis)
 	task.ContextAttempt = attempt.ID
@@ -421,4 +438,35 @@ func verifyCandidateChangedDetail(task Task, observed string) string {
 		detail = "verify the exact submitted candidate; if it cannot be reproduced run ael resume --task ID --return-to execute and resubmit"
 	}
 	return detail
+}
+
+// claimConflictDetail tells a would-be claimant who already holds the task, so
+// it can stop instead of duplicating work another executor is doing. It names
+// only server-issued identifiers (task, attempt, runner, unit) and times; it
+// fits the single-line, 500-byte limit the remote error channel enforces.
+func claimConflictDetail(taskID string, held Attempt, runner string, now time.Time) string {
+	holder := "another executor " + held.Executor
+	advice := "do not start the same work in parallel; wait for it to finish, or pick other work"
+	if held.Executor == runner {
+		holder = "this runner"
+		advice = "recover or interrupt that attempt (runner recover) before claiming again"
+	}
+	state := held.Status
+	if held.Status == "running" {
+		if !held.Lease.IsZero() && now.After(held.Lease) {
+			state = "running, lease expired " + held.Lease.Format(time.RFC3339)
+			advice = "the lease has expired; an admin or that runner must recover it explicitly; do not start the same work in parallel"
+		} else if !held.Lease.IsZero() {
+			state = "running, lease until " + held.Lease.Format(time.RFC3339)
+		}
+	}
+	contact := ""
+	if held.LastContact != nil {
+		contact = ", last contact " + held.LastContact.Format(time.RFC3339)
+	}
+	unit := held.Unit
+	if unit == "" {
+		unit = "-"
+	}
+	return fmt.Sprintf("task %s is already held by %s (attempt %s, unit %s, %s%s); %s", taskID, holder, held.ID, unit, state, contact, advice)
 }
