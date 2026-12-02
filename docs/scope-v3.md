@@ -178,7 +178,18 @@ ael report [--since DATE]                # 手动生成周期报告
 
 已经接入 v2 的项目必须能迁移到 v3。Trellis 等其他流程不再支持迁移。
 
-迁移分为"先生成计划、人审后执行"两步。`ael migrate v2 --dry-run` 只输出计划，不改任何文件。
+迁移分三步，任何一步都不提交：
+
+```
+ael migrate v2 export-tasks --server V2_URL --project ID --out tasks.json < v2-token   # Remote 项目：只读导出任务
+ael migrate v2 plan --tasks tasks.json --out /仓库外/目录                               # 生成 plan.json + plan.md，仓库不改
+ael init --server V3_URL --project ID && ael login < 人的token                          # 接入 v3
+ael migrate v2 apply --plan /仓库外/目录/plan.json --digest 计划摘要                      # 只执行审过的那份计划
+```
+
+执行前会核对：计划未被改动、摘要一致、v2 文件自生成计划后没变、目标位置没有其他内容。中途失败可以重跑。
+
+任务状态映射：execute → ready；verify/deliver → verifying；define、analysis、暂缓、等待确认、被阻塞 → draft（附原因）；completed、cancelled 作为历史导入。v2 的父任务、反馈来源和最近一次失败写进任务目标文字里。
 
 | v2 内容 | v3 去向 |
 |---|---|
