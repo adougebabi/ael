@@ -318,3 +318,32 @@ func TestServerCommands(t *testing.T) {
 		t.Fatal("unknown command exit code")
 	}
 }
+
+func TestContextBudget(t *testing.T) {
+	w := newWorld(t)
+	w.ok("", "init", "--server", w.serverURL, "--project", "demo")
+	big := strings.Repeat("长", 3000)
+	w.write(".ael/specs/global.md", "# 全局\n\n"+big)
+	w.write(".ael/specs/web.md", "---\npaths: [web]\n---\n# Web\n\n"+big)
+	w.write(".ael/specs/forms.md", "---\nsummary: 表单的规则\npaths: [web/src/forms]\n---\n# 表单\n\n"+big)
+	var out struct {
+		Specs  []kb.Doc `json:"specs"`
+		Listed []kb.Doc `json:"specs_listed"`
+	}
+	w.okJSON("dev", &out, "context", "--paths", "web/src/forms/Login.vue", "--budget", "7000")
+	if len(out.Specs) != 2 || out.Specs[0].ID != "spec/forms" || out.Specs[1].ID != "spec/web" || len(out.Listed) != 1 || out.Listed[0].ID != "spec/global" {
+		t.Fatalf("closest specs first within budget: %+v / %+v", ids(out.Specs), ids(out.Listed))
+	}
+	text := w.ok("dev", "context", "--paths", "web/src/forms/Login.vue", "--budget", "4000")
+	if !strings.Contains(text, "全文 1 条") || !strings.Contains(text, "web.md") || len(text) > 12000 {
+		t.Fatalf("listed specs only show title and path (%d bytes)", len(text))
+	}
+}
+
+func ids(docs []kb.Doc) []string {
+	out := []string{}
+	for _, d := range docs {
+		out = append(out, d.ID)
+	}
+	return out
+}

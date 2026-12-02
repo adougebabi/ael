@@ -123,6 +123,10 @@ func Apply(p *Plan, digest string, t Target, writeEntry func(path string) error)
 			return res, err
 		}
 		res.Removed = append(res.Removed, r.Path)
+		// Drop a skills directory the removal left empty (never anything else).
+		if parent := filepath.Dir(full); filepath.Base(parent) == "skills" {
+			os.Remove(parent) // fails harmlessly when not empty
+		}
 	}
 	for _, e := range p.Entries {
 		if err := writeEntry(filepath.Join(root, e)); err != nil {

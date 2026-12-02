@@ -9,7 +9,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"ael/internal/hub"
 	"ael/internal/kb"
@@ -314,6 +316,7 @@ func cmdContext(e *Env, args []string) error {
 	paths := list{}
 	f.Var(&paths, "paths", "repository paths the work touches (comma separated or repeated)")
 	noSync := f.Bool("no-sync", false, "do not sync first")
+	budget := f.Int("budget", 20000, "characters of spec text to include in full; the rest is listed by path")
 	if _, err := f.parse(args); err != nil {
 		return err
 	}
@@ -326,11 +329,12 @@ func cmdContext(e *Env, args []string) error {
 		Version   string        `json:"guidance_version"`
 		Direction *kb.Direction `json:"direction"`
 		Specs     []kb.Doc      `json:"specs"`
+		Listed    []kb.Doc      `json:"specs_listed"`
 		Decisions []kb.Doc      `json:"decisions"`
 		Issues    []kb.Issue    `json:"issues"`
 		Sync      *SyncResult   `json:"sync,omitempty"`
 		SyncError string        `json:"sync_error,omitempty"`
-	}{Specs: []kb.Doc{}, Decisions: []kb.Doc{}}
+	}{Specs: []kb.Doc{}, Listed: []kb.Doc{}, Decisions: []kb.Doc{}}
 	if !*noSync {
 		if out.Sync, err = c.sync(); err != nil {
 			out.SyncError = err.Error()
@@ -346,13 +350,15 @@ func cmdContext(e *Env, args []string) error {
 		return err
 	}
 	out.Direction, out.Issues = base.Direction, base.Issues
+	var specs []kb.Doc
 	for _, d := range base.Applicable(paths) {
 		if d.Kind == kb.KindSpec {
-			out.Specs = append(out.Specs, d)
+			specs = append(specs, d)
 		} else {
 			out.Decisions = append(out.Decisions, d)
 		}
 	}
+	out.Specs, out.Listed = fitSpecs(specs, paths, *budget)
 	if f.json {
 		return printJSON(e.Stdout, out)
 	}
@@ -375,9 +381,19 @@ func cmdContext(e *Env, args []string) error {
 	if len(paths) > 0 {
 		scope = strings.Join(paths, ", ")
 	}
-	fmt.Fprintf(w, "\n# 适用规范（%s：%d 条）\n", scope, len(out.Specs))
+	fmt.Fprintf(w, "\n# 适用规范（%s：%d 条，全文 %d 条）\n", scope, len(out.Specs)+len(out.Listed), len(out.Specs))
 	for _, d := range out.Specs {
 		fmt.Fprintf(w, "\n## %s（%s）\n\n%s\n", d.Title, d.Path, strings.TrimSpace(stripTitle(d.Body)))
+	}
+	if len(out.Listed) > 0 {
+		fmt.Fprintf(w, "\n## 其余适用规范（%d 条，篇幅原因只列出；动到相关内容前先读原文）\n\n", len(out.Listed))
+		for _, d := range out.Listed {
+			desc := d.Summary
+			if desc == "" {
+				desc = kb.Excerpt(stripTitle(d.Body), 80)
+			}
+			fmt.Fprintf(w, "- %s（%s）：%s\n", d.Title, d.Path, desc)
+		}
 	}
 	if len(out.Decisions) > 0 {
 		fmt.Fprintf(w, "\n# 适用的决策与纠偏（%d 条，需要时读原文）\n\n", len(out.Decisions))
@@ -417,4 +433,39 @@ func stripTitle(body string) string {
 		return ""
 	}
 	return body
+}
+
+// fitSpecs includes full text for the specs closest to the work first, as
+// long as they fit the budget; the others are only listed. Closeness is the
+// longest spec path that overlaps the work paths; global specs come last
+// among equals, shorter specs before longer ones.
+func fitSpecs(specs []kb.Doc, paths []string, budget int) (full, listed []kb.Doc) {
+	score := func(d kb.Doc) int {
+		best := 0
+		for _, p := range d.Paths {
+			if kb.Overlaps([]string{p}, paths) && len(p) > best {
+				best = len(p)
+			}
+		}
+		return best
+	}
+	sort.SliceStable(specs, func(i, j int) bool {
+		si, sj := score(specs[i]), score(specs[j])
+		if si != sj {
+			return si > sj
+		}
+		return len(specs[i].Body) < len(specs[j].Body)
+	})
+	full, listed = []kb.Doc{}, []kb.Doc{}
+	used := 0
+	for _, d := range specs {
+		n := utf8.RuneCountInString(d.Body)
+		if used+n <= budget {
+			full = append(full, d)
+			used += n
+			continue
+		}
+		listed = append(listed, d)
+	}
+	return full, listed
 }
