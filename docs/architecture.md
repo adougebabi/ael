@@ -50,6 +50,7 @@ draft → ready → developing → verifying → [human_verify] → done
 
 - **领取**：记录执行者、角色和到期时间，过期后自动释放。
 - **建任务**：Agent 建的任务必须引用存在、且不在"不做"分组里的方向条目，否则进入草稿。
+- **大任务和子任务**：任务可以有上级任务（`parent`，可多层）。拆分时，持有大任务的人或 Agent 会自动释放它；大任务有未结束的子任务时不能被领取或验证；最后一个子任务结束后，如果至少有一个完成，大任务自动进入 verifying，做整体验收；全部取消则只记一条事件，等人处理。调整层级（`SetParent`）只能由人做，不改变状态。
 - **防死循环**：累计退回 3 次后，自动生成一个"继续或取消"的决策项。
 - **权限**：确认草稿、决策、人工验证、编辑或取消任务、导入任务，只能由人来做。调用者是人还是 Agent，由 Server 根据凭据判断。
 - **事件**：每次状态变化记一条简短事件，这就是给人看的执行记录。
@@ -74,7 +75,7 @@ draft → ready → developing → verifying → [human_verify] → done
 
 - `/api/login`、`/api/logout`、`/api/me`、`/api/version`（公开）、`/api/guidance`、`/api/projects`
 - `/api/projects/{p}/` 下的接口：
-  - 任务：`tasks`、`tasks/{id}`、`tasks/{id}/{take|release|done|pass|back|confirm|cancel}`、`tasks/import`、`next`、`reviews`
+  - 任务：`tasks`、`tasks/{id}`、`tasks/{id}/{take|release|done|pass|back|confirm|cancel|parent}`、`tasks/import`、`next`、`reviews`
   - 决策：`decisions`、`decisions/{id}/decide`
   - 收件箱：`inbox`
   - 知识：`sync`、`knowledge`、`knowledge/file`、`evolution`、`proposals`、`proposals/{id}`、`proposals/{id}/review`、`corrections`

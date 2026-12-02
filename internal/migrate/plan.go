@@ -39,12 +39,14 @@ type KnowledgeItem struct {
 
 // TaskItem maps one v2 task.
 type TaskItem struct {
-	V2ID    string        `json:"v2_id"`
-	Title   string        `json:"title"`
-	V2State string        `json:"v2_state"`
-	Status  task.Status   `json:"status"`
-	Note    string        `json:"note,omitempty"`
-	Import  task.Imported `json:"import"`
+	V2ID    string `json:"v2_id"`
+	Title   string `json:"title"`
+	V2State string `json:"v2_state"`
+	// V2Parent is the v2 id of the larger task; apply links them after import.
+	V2Parent string        `json:"v2_parent,omitempty"`
+	Status   task.Status   `json:"status"`
+	Note     string        `json:"note,omitempty"`
+	Import   task.Imported `json:"import"`
 }
 
 // Removal is a v2 file or directory deleted on apply.
@@ -299,6 +301,10 @@ func defaultID(to string) string {
 var stepText = map[string]string{"define": "定义", "analysis": "分析", "analyze": "分析", "execute": "开发", "verify": "验证", "deliver": "交付"}
 
 func (p *Plan) planTasks(tasks []V2Task) {
+	known := map[string]bool{}
+	for _, t := range tasks {
+		known[t.ID] = true
+	}
 	for _, t := range tasks {
 		var goal []string
 		if t.OriginalRequest != "" {
@@ -310,7 +316,7 @@ func (p *Plan) planTasks(tasks []V2Task) {
 		if len(t.NonGoals) > 0 {
 			goal = append(goal, "不做："+strings.Join(t.NonGoals, "；"))
 		}
-		if t.Parent != "" {
+		if t.Parent != "" && !known[t.Parent] {
 			goal = append(goal, "v2 父任务："+t.Parent)
 		}
 		if t.FeedbackOf != "" {
@@ -329,6 +335,9 @@ func (p *Plan) planTasks(tasks []V2Task) {
 			state += "（" + t.Board + "）"
 		}
 		item := TaskItem{V2ID: t.ID, Title: title, V2State: state}
+		if t.Parent != "" && known[t.Parent] && t.Parent != t.ID {
+			item.V2Parent = t.Parent
+		}
 		switch {
 		case t.Status == "completed":
 			in.Status, in.Summary, in.DoneAt = task.Done, t.Result, t.Completed
@@ -465,6 +474,16 @@ func (p *Plan) Markdown() string {
 		if byStatus[s] > 0 {
 			fmt.Fprintf(&b, "- %s：%d\n", s, byStatus[s])
 		}
+	}
+	links, parents := 0, map[string]bool{}
+	for _, t := range p.Tasks {
+		if t.V2Parent != "" {
+			links++
+			parents[t.V2Parent] = true
+		}
+	}
+	if links > 0 {
+		fmt.Fprintf(&b, "- 恢复大任务与子任务关系：%d 个子任务，分属 %d 个大任务\n", links, len(parents))
 	}
 	b.WriteString("\n未完成的任务：\n\n| v2 任务 | v2 状态 | v3 状态 | 说明 |\n|---|---|---|---|\n")
 	for _, t := range p.Tasks {

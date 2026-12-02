@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
+import AppIcon from "../components/AppIcon.vue";
 import { api, explain, p } from "../api";
 import { go, href, route } from "../router";
 import { kindText, when } from "../text";
@@ -38,11 +39,14 @@ const template = "---\npaths: []\nsummary: \n---\n\n# 标题\n\n规则写在这�
 function saved() { editing.value = null; creating.value = false; load(); }
 </script>
 <template>
-  <div class="row"><h1 class="grow">规范与决策</h1><button class="primary" @click="creating = true">新建</button></div>
+  <header class="wb-page-header">
+    <div><h1>规范与决策</h1><p class="wb-lead">找到当前有效的约定，也知道它为什么这样设计。仓库里的 <code>.ael/</code> 是唯一来源。</p></div>
+    <div class="wb-header-actions"><button class="primary" @click="creating = true"><AppIcon name="plus" />新建</button></div>
+  </header>
   <div class="tabs" role="tablist">
     <button v-for="[id, label] in [['specs', '规范'], ['decisions', '决策与纠偏'], ['evolution', '项目演进']]" :key="id" role="tab" :aria-selected="tab === id" :class="{ on: tab === id }" @click="go('/knowledge', { tab: id })">{{ label }}</button>
   </div>
-  <div v-if="error" class="alert">{{ error }}</div>
+  <div v-if="error" class="wb-banner error" role="alert">{{ error }}</div>
   <div v-if="mirror && !mirror.snapshot" class="note">这个项目还没有同步过。在项目仓库里运行 <code>ael sync</code> 后，规范会出现在这里。</div>
   <div v-if="mirror?.issues.length" class="note"><strong>{{ mirror.issues.length }} 个知识文件有问题</strong>（这些文件没有生效，不能当作没有规范）：<div v-for="i in mirror.issues" :key="i.path + i.code" class="small"><code>{{ i.path }}</code> {{ i.code }}：{{ i.message }}</div></div>
   <div v-if="pending.length && tab !== 'evolution'" class="note">{{ pending.filter((x) => x.status === 'approved').length }} 个已批准的改动等待下次 <code>ael sync</code> 写入仓库<template v-if="pending.some((x) => x.status === 'open')">；{{ pending.filter((x) => x.status === 'open').length }} 个提案在<a href="#/inbox">收件箱</a>等你审阅</template>。</div>

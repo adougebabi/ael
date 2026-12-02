@@ -14,12 +14,18 @@ async function submit() {
 }
 </script>
 <template>
-  <form class="card login" @submit.prevent="submit">
-    <h1>AEL 登录</h1>
-    <div v-if="message" class="alert" role="alert">{{ message }}</div>
-    <label class="field"><span>用户名</span><input v-model="username" autocomplete="username" autofocus /></label>
-    <label class="field"><span>密码</span><input v-model="password" type="password" autocomplete="current-password" /></label>
-    <button class="primary" type="submit" :disabled="busy || !username || !password">登录</button>
-    <p class="muted small">账号由运维在服务器上创建：<code>ael server user add NAME</code></p>
-  </form>
+  <main class="wb-login-shell">
+    <div class="wb-login-card">
+      <div class="wb-login-logo">a<span>e</span>l</div>
+      <p class="wb-login-tagline">让 AI 开发的方向、规范、决策和验证不跑偏</p>
+      <h1>登录</h1>
+      <div v-if="message" class="wb-banner error" role="alert">{{ message }}</div>
+      <form class="wb-login-form" @submit.prevent="submit">
+        <label>用户名<input v-model="username" autocomplete="username" autofocus /></label>
+        <label>密码<input v-model="password" type="password" autocomplete="current-password" /></label>
+        <button class="primary" type="submit" :disabled="busy || !username || !password">登录</button>
+      </form>
+      <p class="wb-login-foot">账号由运维在服务器上创建：<code>ael server user add NAME</code></p>
+    </div>
+  </main>
 </template>

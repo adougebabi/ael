@@ -17,7 +17,7 @@ import (
 
 func cmdTask(e *Env, args []string) error {
 	if len(args) == 0 {
-		return errors.New("task needs a subcommand: next | list | show | create | take | release | done | pass | back | confirm | cancel | verify")
+		return errors.New("task needs a subcommand: next | list | show | create | take | release | done | pass | back | confirm | cancel | verify | parent")
 	}
 	sub, args := args[0], args[1:]
 	f := newFlags(e, "task "+sub)
@@ -44,6 +44,8 @@ func cmdTask(e *Env, args []string) error {
 	humanVerify := f.Bool("human-verify", false, "a person verifies the result")
 	verify := f.String("verify", "", "agent (default) or none for trivial tasks")
 	origin := f.String("origin", "", "task this one was found from")
+	parent := f.String("parent", "", "create: the larger task this one is part of; list: only its subtasks (- for top-level tasks)")
+	top := f.Bool("top", false, "parent: move the task to the top level")
 	draft := f.Bool("draft", false, "create as a draft for a person to confirm")
 	status := list{}
 	f.Var(&status, "status", "filter by status")
@@ -114,6 +116,7 @@ func cmdTask(e *Env, args []string) error {
 		q.Set("status", strings.Join(status, ","))
 		q.Set("direction", strings.Join(direction, ","))
 		q.Set("q", *query)
+		q.Set("parent", *parent)
 		q.Set("limit", fmt.Sprint(*limit))
 		var out struct {
 			Items []task.Task
@@ -138,6 +141,7 @@ func cmdTask(e *Env, args []string) error {
 			Task      task.Task
 			Events    []task.Event
 			Decisions []task.Decision
+			Children  []task.Task
 		}
 		if err := c.do("GET", "tasks/"+url.PathEscape(id), nil, &out); err != nil {
 			return err
@@ -146,6 +150,12 @@ func cmdTask(e *Env, args []string) error {
 			return printJSON(e.Stdout, out)
 		}
 		printTask(e.Stdout, &out.Task)
+		if len(out.Children) > 0 {
+			fmt.Fprintln(e.Stdout, "子任务：")
+			for _, c := range out.Children {
+				fmt.Fprintln(e.Stdout, "  "+taskLine(&c))
+			}
+		}
 		for _, d := range out.Decisions {
 			fmt.Fprintf(e.Stdout, "决策 %s [%s] %s", d.ID, d.Status, d.Question)
 			if d.Choice != "" {
@@ -166,7 +176,7 @@ func cmdTask(e *Env, args []string) error {
 		}
 		return nil
 	case "create":
-		def := task.Definition{Title: *title, Goal: *goal, Acceptance: accept, Direction: direction, Paths: paths, Priority: *priority, Verify: *verify, HumanVerify: *humanVerify, Origin: *origin}
+		def := task.Definition{Title: *title, Goal: *goal, Acceptance: accept, Direction: direction, Paths: paths, Priority: *priority, Verify: *verify, HumanVerify: *humanVerify, Origin: *origin, Parent: *parent}
 		var t task.Task
 		if err := c.do("POST", "tasks", struct {
 			task.Definition
@@ -192,6 +202,12 @@ func cmdTask(e *Env, args []string) error {
 		return action("confirm", map[string]any{"note": *note})
 	case "cancel":
 		return action("cancel", map[string]any{"reason": *reason})
+	case "parent":
+		// ael task parent T-5 --parent T-1   |   ael task parent T-5 --top
+		if (*parent == "") == !*top {
+			return errors.New("usage: ael task parent ID --parent PARENT_ID | --top")
+		}
+		return action("parent", map[string]any{"parent": *parent})
 	case "verify":
 		if len(pos) == 0 {
 			return errors.New("task verify needs task ids; add --back --note WHY to send them back")
@@ -234,6 +250,13 @@ func taskLine(t *task.Task) string {
 	if len(t.Direction) > 0 {
 		s += "  [" + strings.Join(t.Direction, ",") + "]"
 	}
+	if c := t.Children; c != nil {
+		s += fmt.Sprintf("  [子任务 %d/%d", c.Done, c.Total-c.Cancelled)
+		if c.Open > 0 {
+			s += "，等子任务"
+		}
+		s += "]"
+	}
 	if t.Claim != nil && t.Claim.Until.After(time.Now()) {
 		s += "  @" + t.Claim.Actor.Name
 	}
@@ -252,6 +275,7 @@ func printTask(w io.Writer, t *task.Task) {
 		field("验收", a)
 	}
 	field("路径", strings.Join(t.Paths, ", "))
+	field("上级任务", t.Parent)
 	field("来源任务", t.Origin)
 	field("草稿原因", t.DraftReason)
 	if t.HumanVerify {

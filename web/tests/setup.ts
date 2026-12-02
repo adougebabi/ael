@@ -58,6 +58,14 @@ export default async function setup() {
   await call(dev, "POST", `tasks/${t.id}/take`, { role: "dev" });
   await call(dev, "POST", "decisions", { task: t.id, question: "表单在失焦时校验还是提交时校验？", options: [{ key: "blur", title: "失焦时" }, { key: "submit", title: "提交时" }], recommendation: "blur", suggest_persist: true });
   await call(dev, "POST", "tasks", { title: "做英文版", direction: ["N1"] });
+  // A big task split into subtasks: one finished, one still open.
+  const epic = await call(dev, "POST", "tasks", { title: "表单体验整体改造", direction: ["F1"], acceptance: ["所有表单行为一致"] });
+  const part1 = await call(dev, "POST", "tasks", { title: "统一按钮禁用", parent: epic.id, verify: "none" });
+  await call(dev, "POST", "tasks", { title: "统一错误文案", parent: epic.id });
+  const deeper = await call(dev, "POST", "tasks", { title: "统一表单布局", parent: epic.id });
+  await call(dev, "POST", "tasks", { title: "统一标签对齐", parent: deeper.id });
+  await call(dev, "POST", `tasks/${part1.id}/take`, { role: "dev" });
+  await call(dev, "POST", `tasks/${part1.id}/done`, { summary: "提交中禁用按钮", commits: ["def456"] });
   const other = await fetch(base + "/api/projects/other/proposals", { method: "POST", headers: { Authorization: "Bearer " + otherDev, "Content-Type": "application/json" }, body: JSON.stringify({ path: ".ael/specs/api.md", content: "# 接口\n\n错误码用大写。\n", title: "另一个项目的提案", reason: "切换项目测试" }) });
   if (!other.ok) throw new Error("other proposal: " + await other.text());
 }
