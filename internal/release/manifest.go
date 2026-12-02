@@ -3,8 +3,6 @@
 package release
 
 import (
-	"ael/internal/core"
-	"ael/internal/store"
 	"bytes"
 	"encoding/hex"
 	"encoding/json"
@@ -69,56 +67,56 @@ func safeName(name string) bool {
 
 func (manifest Manifest) Validate() error {
 	if manifest.Schema != Schema || !ValidVersion(manifest.Version) || manifest.Build == "" || len(manifest.Build) > 200 {
-		return core.Error("RELEASE_MANIFEST_INVALID", "unsupported schema or version/build metadata")
+		return releaseError("RELEASE_MANIFEST_INVALID", "unsupported schema or version/build metadata")
 	}
 	if len(manifest.Commit) != 40 && len(manifest.Commit) != 64 {
-		return core.Error("RELEASE_MANIFEST_INVALID", "a full source commit is required")
+		return releaseError("RELEASE_MANIFEST_INVALID", "a full source commit is required")
 	}
 	if _, err := hex.DecodeString(manifest.Commit); err != nil || strings.ToLower(manifest.Commit) != manifest.Commit {
-		return core.Error("RELEASE_MANIFEST_INVALID", "invalid source commit")
+		return releaseError("RELEASE_MANIFEST_INVALID", "invalid source commit")
 	}
 	if !slices.Contains([]string{"local_unpublished", "build_artifact", "draft", "released"}, manifest.Publication) {
-		return core.Error("RELEASE_MANIFEST_INVALID", "explicit publication state is required")
+		return releaseError("RELEASE_MANIFEST_INVALID", "explicit publication state is required")
 	}
 	if manifest.Protocols.API != APIProtocol || manifest.Protocols.Skill != SkillProtocol || manifest.Protocols.CLI != CLIProtocol {
-		return core.Error("RELEASE_PROTOCOL_UNSUPPORTED", "API, Skill or CLI protocol is incompatible")
+		return releaseError("RELEASE_PROTOCOL_UNSUPPORTED", "API, Skill or CLI protocol is incompatible")
 	}
 	if len(manifest.Assets) == 0 || len(manifest.Assets) > 32 {
-		return core.Error("RELEASE_MANIFEST_INVALID", "bounded assets are required")
+		return releaseError("RELEASE_MANIFEST_INVALID", "bounded assets are required")
 	}
 	names, targets := map[string]bool{}, map[string]bool{}
 	kinds := map[string]bool{}
 	for _, asset := range manifest.Assets {
 		if !safeName(asset.Path) || names[asset.Path] || asset.Size <= 0 || asset.Size > 16<<30 || len(asset.SHA256) != 64 {
-			return core.Error("RELEASE_MANIFEST_INVALID", "invalid or duplicate asset")
+			return releaseError("RELEASE_MANIFEST_INVALID", "invalid or duplicate asset")
 		}
 		if _, err := hex.DecodeString(asset.SHA256); err != nil || strings.ToLower(asset.SHA256) != asset.SHA256 {
-			return core.Error("RELEASE_MANIFEST_INVALID", "invalid SHA-256")
+			return releaseError("RELEASE_MANIFEST_INVALID", "invalid SHA-256")
 		}
 		switch asset.Kind {
 		case "client":
 			if !platformSupported(asset.Platform) {
-				return core.Error("RELEASE_PLATFORM_UNSUPPORTED", asset.Platform)
+				return releaseError("RELEASE_PLATFORM_UNSUPPORTED", asset.Platform)
 			}
 		case "server", "server_image":
 			if asset.Platform != "linux-arm64" && asset.Platform != "linux-amd64" {
-				return core.Error("RELEASE_PLATFORM_UNSUPPORTED", asset.Platform)
+				return releaseError("RELEASE_PLATFORM_UNSUPPORTED", asset.Platform)
 			}
 		case "skill", "legacy":
 			if asset.Platform != "all" {
-				return core.Error("RELEASE_PLATFORM_UNSUPPORTED", asset.Platform)
+				return releaseError("RELEASE_PLATFORM_UNSUPPORTED", asset.Platform)
 			}
 		default:
-			return core.Error("RELEASE_MANIFEST_INVALID", "unknown asset kind")
+			return releaseError("RELEASE_MANIFEST_INVALID", "unknown asset kind")
 		}
 		target := asset.Kind + ":" + asset.Platform
 		if targets[target] {
-			return core.Error("RELEASE_MANIFEST_INVALID", "duplicate kind/platform")
+			return releaseError("RELEASE_MANIFEST_INVALID", "duplicate kind/platform")
 		}
 		names[asset.Path], targets[target], kinds[asset.Kind] = true, true, true
 	}
 	if !kinds["client"] || !kinds["server"] || !kinds["skill"] {
-		return core.Error("RELEASE_ASSET_MISSING", "client, Server and Skill distributions are required")
+		return releaseError("RELEASE_ASSET_MISSING", "client, Server and Skill distributions are required")
 	}
 	return nil
 }
@@ -126,16 +124,16 @@ func (manifest Manifest) Validate() error {
 func Decode(data []byte) (Manifest, error) {
 	var manifest Manifest
 	if len(data) > 1<<20 {
-		return manifest, core.Error("RELEASE_MANIFEST_INVALID", "manifest exceeds 1 MiB")
+		return manifest, releaseError("RELEASE_MANIFEST_INVALID", "manifest exceeds 1 MiB")
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&manifest); err != nil {
-		return manifest, core.Error("RELEASE_MANIFEST_INVALID", "invalid manifest JSON")
+		return manifest, releaseError("RELEASE_MANIFEST_INVALID", "invalid manifest JSON")
 	}
 	var extra any
 	if decoder.Decode(&extra) != io.EOF {
-		return manifest, core.Error("RELEASE_MANIFEST_INVALID", "trailing manifest data")
+		return manifest, releaseError("RELEASE_MANIFEST_INVALID", "trailing manifest data")
 	}
 	return manifest, manifest.Validate()
 }
@@ -161,23 +159,23 @@ func (manifest Manifest) Select(kind, platform string) (Asset, error) {
 			return asset, nil
 		}
 	}
-	return Asset{}, core.Error("RELEASE_ASSET_MISSING", kind+" for "+platform)
+	return Asset{}, releaseError("RELEASE_ASSET_MISSING", kind+" for "+platform)
 }
 
 func VerifyFile(path string, asset Asset) error {
 	info, err := os.Lstat(path)
 	if err != nil {
-		return core.Error("RELEASE_ASSET_MISSING", asset.Path)
+		return releaseError("RELEASE_ASSET_MISSING", asset.Path)
 	}
 	if !info.Mode().IsRegular() || info.Size() != asset.Size {
-		return core.Error("RELEASE_CHECKSUM_MISMATCH", asset.Path)
+		return releaseError("RELEASE_CHECKSUM_MISMATCH", asset.Path)
 	}
-	hash, err := store.HashFile(path)
+	hash, err := hashFile(path)
 	if err != nil {
 		return err
 	}
 	if hash != asset.SHA256 {
-		return core.Error("RELEASE_CHECKSUM_MISMATCH", asset.Path)
+		return releaseError("RELEASE_CHECKSUM_MISMATCH", asset.Path)
 	}
 	return nil
 }
@@ -193,7 +191,7 @@ func Verify(path string) (Verification, error) {
 		return result, err
 	}
 	for _, asset := range manifest.Assets {
-		file, err := store.SafePath(root, asset.Path)
+		file, err := safePath(root, asset.Path)
 		if err != nil {
 			return result, err
 		}
@@ -218,7 +216,7 @@ func readLocal(path string, limit int64) ([]byte, error) {
 		return nil, err
 	}
 	if int64(len(data)) > limit {
-		return nil, core.Error("RELEASE_INPUT_TOO_LARGE", "local input exceeds its limit")
+		return nil, releaseError("RELEASE_INPUT_TOO_LARGE", "local input exceeds its limit")
 	}
 	return data, nil
 }

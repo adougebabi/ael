@@ -1,8 +1,6 @@
 package release
 
 import (
-	"ael/internal/core"
-	"ael/internal/store"
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
@@ -33,7 +31,7 @@ type ClientPackage struct {
 // or installing its executable. Local input remains an explicitly chosen source.
 func ReadClientPackage(root string) (ClientPackage, string, error) {
 	var result ClientPackage
-	path, err := store.SafePath(root, "package.json")
+	path, err := safePath(root, "package.json")
 	if err != nil {
 		return result, "", err
 	}
@@ -44,28 +42,28 @@ func ReadClientPackage(root string) (ClientPackage, string, error) {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if err = decoder.Decode(&result); err != nil {
-		return result, "", core.Error("CLIENT_PACKAGE_INVALID", "invalid package metadata")
+		return result, "", releaseError("CLIENT_PACKAGE_INVALID", "invalid package metadata")
 	}
 	var extra any
 	if decoder.Decode(&extra) != io.EOF || result.Kind != "client" || !ValidVersion(result.Version) || !platformSupported(result.Platform) || result.Build == "" || len(result.Build) > 200 || len(result.Files) != 3 {
-		return result, "", core.Error("CLIENT_PACKAGE_INVALID", "incompatible client package")
+		return result, "", releaseError("CLIENT_PACKAGE_INVALID", "incompatible client package")
 	}
 	if len(result.Commit) != 40 && len(result.Commit) != 64 {
-		return result, "", core.Error("CLIENT_PACKAGE_INVALID", "full commit required")
+		return result, "", releaseError("CLIENT_PACKAGE_INVALID", "full commit required")
 	}
 	if _, err = hex.DecodeString(result.Commit); err != nil {
-		return result, "", core.Error("CLIENT_PACKAGE_INVALID", "invalid source commit")
+		return result, "", releaseError("CLIENT_PACKAGE_INVALID", "invalid source commit")
 	}
 	if result.Protocols != (Protocols{APIProtocol, SkillProtocol, CLIProtocol}) {
-		return result, "", core.Error("RELEASE_PROTOCOL_UNSUPPORTED", "client package protocol is incompatible")
+		return result, "", releaseError("RELEASE_PROTOCOL_UNSUPPORTED", "client package protocol is incompatible")
 	}
 	wanted := map[string]bool{"ael": true, "THIRD_PARTY_NOTICES.txt": true, "README.md": true}
 	for _, file := range result.Files {
 		if !wanted[file.Path] || file.Size <= 0 || file.Size > 128<<20 || len(file.SHA256) != 64 {
-			return result, "", core.Error("CLIENT_PACKAGE_INVALID", "invalid or duplicate package file")
+			return result, "", releaseError("CLIENT_PACKAGE_INVALID", "invalid or duplicate package file")
 		}
 		delete(wanted, file.Path)
-		path, err = store.SafePath(root, file.Path)
+		path, err = safePath(root, file.Path)
 		if err != nil {
 			return result, "", err
 		}
@@ -73,7 +71,7 @@ func ReadClientPackage(root string) (ClientPackage, string, error) {
 			return result, "", err
 		}
 	}
-	return result, store.Hash(raw), nil
+	return result, hashBytes(raw), nil
 }
 
 // ExtractClientPackage accepts four flat regular files and bounds expanded bytes.
@@ -85,7 +83,7 @@ func ExtractClientPackage(path, destination string) (ClientPackage, error) {
 		return result, err
 	}
 	if len(entries) != 0 {
-		return result, core.Error("CLIENT_STAGE_NOT_EMPTY", "choose an empty staging directory")
+		return result, releaseError("CLIENT_STAGE_NOT_EMPTY", "choose an empty staging directory")
 	}
 	file, err := os.Open(path)
 	if err != nil {
@@ -94,7 +92,7 @@ func ExtractClientPackage(path, destination string) (ClientPackage, error) {
 	defer file.Close()
 	compressed, err := gzip.NewReader(file)
 	if err != nil {
-		return result, core.Error("CLIENT_PACKAGE_INVALID", "expected a gzip client archive")
+		return result, releaseError("CLIENT_PACKAGE_INVALID", "expected a gzip client archive")
 	}
 	defer compressed.Close()
 	archive := tar.NewReader(compressed)
@@ -106,11 +104,11 @@ func ExtractClientPackage(path, destination string) (ClientPackage, error) {
 			break
 		}
 		if readErr != nil {
-			return result, core.Error("CLIENT_PACKAGE_INVALID", "invalid archive")
+			return result, releaseError("CLIENT_PACKAGE_INVALID", "invalid archive")
 		}
 		total += header.Size
 		if !wanted[header.Name] || header.Typeflag != tar.TypeReg || header.Size <= 0 || header.Size > 128<<20 || total > 256<<20 {
-			return result, core.Error("CLIENT_PACKAGE_INVALID", "unexpected, linked, duplicate or oversized archive entry")
+			return result, releaseError("CLIENT_PACKAGE_INVALID", "unexpected, linked, duplicate or oversized archive entry")
 		}
 		delete(wanted, header.Name)
 		mode := os.FileMode(0644)
@@ -131,12 +129,12 @@ func ExtractClientPackage(path, destination string) (ClientPackage, error) {
 		}
 	}
 	if len(wanted) != 0 {
-		return result, core.Error("CLIENT_PACKAGE_INVALID", "required client files are missing")
+		return result, releaseError("CLIENT_PACKAGE_INVALID", "required client files are missing")
 	}
 	// Consume tar padding so gzip footer errors remain observable after tar EOF.
 	tail, tailErr := io.ReadAll(io.LimitReader(compressed, (1<<20)+1))
 	if tailErr != nil || len(tail) > 1<<20 || len(bytes.Trim(tail, "\x00")) != 0 {
-		return result, core.Error("CLIENT_PACKAGE_INVALID", "invalid compressed footer or trailing archive content")
+		return result, releaseError("CLIENT_PACKAGE_INVALID", "invalid compressed footer or trailing archive content")
 	}
 	result, _, err = ReadClientPackage(destination)
 	return result, err

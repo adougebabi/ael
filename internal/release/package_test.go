@@ -1,7 +1,6 @@
 package release
 
 import (
-	"ael/internal/store"
 	"archive/tar"
 	"compress/gzip"
 	"encoding/json"
@@ -36,7 +35,7 @@ func TestClientPackageHashAndProtocol(t *testing.T) {
 	metadata := ClientPackage{Version: "1.2.3", Build: "fixture", Commit: strings.Repeat("a", 40), Kind: "client", Platform: "darwin-arm64", Protocols: Protocols{1, 1, 1}}
 	for name, content := range map[string]string{"ael": "binary fixture", "THIRD_PARTY_NOTICES.txt": "notice", "README.md": "readme"} {
 		os.WriteFile(filepath.Join(root, name), []byte(content), 0755)
-		metadata.Files = append(metadata.Files, PackageFile{Path: name, SHA256: store.Hash([]byte(content)), Size: int64(len(content))})
+		metadata.Files = append(metadata.Files, PackageFile{Path: name, SHA256: hashBytes([]byte(content)), Size: int64(len(content))})
 	}
 	write := func() { raw, _ := json.Marshal(metadata); os.WriteFile(filepath.Join(root, "package.json"), raw, 0644) }
 	write()
@@ -60,7 +59,7 @@ func TestClientArchiveVerifiesFooterAndRejectsTrailingPayload(t *testing.T) {
 	contents := map[string][]byte{"ael": []byte("fixture executable"), "THIRD_PARTY_NOTICES.txt": []byte("fixture notice"), "README.md": []byte("fixture readme")}
 	metadata := ClientPackage{Version: "1.2.3", Build: "fixture", Commit: strings.Repeat("a", 40), Kind: "client", Platform: "darwin-arm64", Protocols: Protocols{1, 1, 1}}
 	for name, body := range contents {
-		metadata.Files = append(metadata.Files, PackageFile{Path: name, SHA256: store.Hash(body), Size: int64(len(body))})
+		metadata.Files = append(metadata.Files, PackageFile{Path: name, SHA256: hashBytes(body), Size: int64(len(body))})
 	}
 	contents["package.json"], _ = json.Marshal(metadata)
 	path := filepath.Join(t.TempDir(), "client.tar.gz")
