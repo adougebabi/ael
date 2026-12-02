@@ -152,7 +152,7 @@ ael report [--since DATE]                # 手动生成周期报告
 
 ## 10. 明确不做
 
-- Trellis 及其他旧流程的迁移器
+- Trellis 等非 AEL 流程的迁移器（AEL v2 项目的迁移需要做，见第 13 节）
 - runner、租约、心跳、恢复协议、授权转移
 - 工作区扫描与候选指纹
 - 项目内携带二进制运行时与工具链锁
@@ -170,3 +170,24 @@ ael report [--since DATE]                # 手动生成周期报告
 
 - **决策分流**：只有影响后续编码的决策才写进仓库，以 `.ael/decisions/` 文件的形式保存；其余决策（任务内的一次性取舍）只保留在 Server 的任务记录里。决策项提出时由 Agent 建议去向，人在决策时确认。
 - **不保留无 Server 的纯本地模式**，只维护一套存储。
+
+## 13. AEL v2 项目迁移
+
+已经接入 v2 的项目必须能迁移到 v3。Trellis 等其他流程不再支持迁移。
+
+迁移分为"先生成计划、人审后执行"两步。`ael migrate v2 --dry-run` 只输出计划，不改任何文件。
+
+| v2 内容 | v3 去向 |
+|---|---|
+| `.ael/knowledge/*.md` 中 spec 为 current 或 accepted | `.ael/specs/`，状态为 current |
+| decision 为 accepted、rejected 或 superseded | `.ael/decisions/`，保留状态和取代关系 |
+| spec 或 decision 为 proposed 或 conflict | Server 上的规范变更提案，等人审 |
+| research、reference、historical | 不迁移，在计划中列出，由人决定 |
+| `knowledge-sources.json` 索引的外部文档（如 `docs/adr`） | 在计划中列出，由人决定是迁成规范，还是保持原样不再索引 |
+| 未完成任务（`work-items/`、`records/`） | Server 任务：有可执行定义的设为 ready，否则设为 draft |
+| 已完成任务（`outcomes/`） | Server 历史任务，只保留标题、结果摘要和完成时间 |
+| Remote v2 Server 上的任务 | 通过 v2 Server 的导出接口导入新 Server，具体方式在实施时确定 |
+| 项目内运行时：`bin/`、`toolchain.lock`、`clone-runtime/`、启动器 `./ael`、`runner-access.json`、`remote*.json`、`assets.json`、`deleted/`、`imports/`、锁文件 | 在计划中列为待删除，执行后由人提交 |
+| `AGENTS.md` / `CLAUDE.md` 中 AEL 管理的区块，以及 v2 Skill | 替换为 v3 的短入口 |
+
+迁移器只读取 v2 的文件格式，不依赖旧代码，这样旧代码删除后它仍然可用。

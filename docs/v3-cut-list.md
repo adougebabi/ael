@@ -20,7 +20,7 @@
 | `release` | 787 | **保留** | manifest、source、package 继续用于 Server 镜像和客户端 CLI 的签名发行。 |
 | `bootstrap` | 4,401 | **改造（大幅缩减）** | 只保留 `upgrade.go`、`upgrade_check.go`、`update_source.go` 中机器级客户端升级的部分。删除 portable、clone_runtime、remote_entry、authority_transfer、project_upgrade、update_project、update_guard、update_maintenance、rollback 等，因为项目内不再携带运行时。`bootstrap.go` 的 init 重写为只写 `.ael/project.json` 和入口说明。 |
 | `remote` | 1,485 | **改造** | 保留 `client.go`、`profile.go`（服务地址和 token 配置）、`protocol.go`、`tls.go`，作为新的薄客户端。删除 candidate、clone_identity、cache、request_digest。 |
-| `migration` | 1,740 | **删除** | Trellis 迁移移除。 |
+| `migration` | 1,740 | **删除并新建** | 删除 Trellis 迁移器。新建 `internal/migrate`，只负责 v2→v3 迁移（见 scope §13）。它只读 v2 文件格式，不依赖旧代码。 |
 | `execution` | 557 | **删除** | 不再托管 Agent 进程。 |
 | `process` | 104 | **删除** | 进程身份只服务于租约。 |
 | `projectmode` | 48 | **删除** | |
@@ -71,8 +71,9 @@
 2. **任务内核**：新建 `internal/task`，包括状态机、角色领取、退回计数，以及决策项和验证项的数据结构，补单元测试。
 3. **Server**：在保留的骨架上接入新的任务、收件箱、知识镜像、提案和报告 API，以及 Agent 指引下发。
 4. **客户端 CLI**：新的 `cmd/ael` 命令集，加上 `sync`。
-5. **一次性删除**：删除旧的 `core`、`migration`、`execution` 和 remote/runner 相关代码、脚本、测试和文档，确认能编译、测试通过。
-6. **前端**：外壳、收件箱、任务全景、规范编辑和审阅、方向页。
-7. **发行**：收敛打包流水线，重写 README 和 Skill。
+5. **v2 迁移**：`ael migrate v2 --dry-run`、执行，以及 Remote v2 Server 任务导入；用现有 `testdata` 和一个真实 v2 项目副本验证。
+6. **一次性删除**：删除旧的 `core`、`migration`、`execution` 和 remote/runner 相关代码、脚本、测试和文档，确认能编译、测试通过。
+7. **前端**：外壳、收件箱、任务全景、规范编辑和审阅、方向页。
+8. **发行**：收敛打包流水线，重写 README 和 Skill。
 
 每一步都单独提交，可以分别审阅。
