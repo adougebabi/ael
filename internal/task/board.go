@@ -131,6 +131,80 @@ func (b *Board) Create(def Definition, actor Actor, draft bool) (*Task, error) {
 	return t, nil
 }
 
+// Imported describes a task brought in from elsewhere, such as AEL v2.
+type Imported struct {
+	Definition
+	Status      Status     `json:"status"`
+	DraftReason string     `json:"draft_reason,omitempty"`
+	Summary     string     `json:"summary,omitempty"`
+	CreatedAt   time.Time  `json:"created_at"`
+	DoneAt      *time.Time `json:"done_at,omitempty"`
+	Note        string     `json:"note,omitempty"`
+}
+
+// Import adds a task in a given state. Only people import, every import
+// needs a Ref, and importing the same Ref again returns the existing task.
+func (b *Board) Import(in Imported, actor Actor) (*Task, bool, error) {
+	if err := requireHuman(actor, "import tasks"); err != nil {
+		return nil, false, err
+	}
+	if err := cleanDefinition(&in.Definition); err != nil {
+		return nil, false, err
+	}
+	if strings.TrimSpace(in.Ref) == "" {
+		return nil, false, errf(ErrInvalid, "imported tasks need a ref")
+	}
+	switch in.Status {
+	case Draft, Ready, Verifying, Done, Cancelled:
+	default:
+		return nil, false, errf(ErrInvalid, "imported tasks start as draft, ready, verifying, done or cancelled")
+	}
+	now := b.now()
+	if in.CreatedAt.IsZero() {
+		in.CreatedAt = now
+	}
+	t := &Task{Definition: in.Definition, Status: in.Status, Summary: in.Summary, CreatedBy: actor, CreatedAt: in.CreatedAt, UpdatedAt: now}
+	if in.Status == Draft {
+		t.DraftReason = in.DraftReason
+	}
+	if in.Status == Done || in.Status == Cancelled {
+		t.DoneAt = in.DoneAt
+		if t.DoneAt == nil {
+			t.DoneAt = &now
+		}
+	}
+	created := true
+	err := b.store.write(func(tx *sql.Tx) error {
+		rows, err := tx.Query("SELECT body FROM tasks WHERE project=?", b.project)
+		if err != nil {
+			return err
+		}
+		all, err := scanTasks(rows)
+		if err != nil {
+			return err
+		}
+		for i := range all {
+			if all[i].Ref == in.Ref {
+				t, created = &all[i], false
+				return nil
+			}
+		}
+		id, err := nextID(tx, b.project, "task", "T")
+		if err != nil {
+			return err
+		}
+		t.ID = id
+		if err := putTask(tx, b.project, t); err != nil {
+			return err
+		}
+		return addEvent(tx, b.project, Event{Task: id, At: now, Actor: actor, Kind: "import", To: t.Status, Note: strings.TrimSpace(in.Ref + " " + in.Note)})
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	return t, created, nil
+}
+
 // Get returns one task.
 func (b *Board) Get(id string) (*Task, error) { return getTask(b.store.db, b.project, id) }
 

@@ -280,3 +280,27 @@ func TestConcurrentTake(t *testing.T) {
 		t.Fatalf("winners: %d", won)
 	}
 }
+
+func TestImport(t *testing.T) {
+	b, _ := newBoard(t)
+	done := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
+	in := Imported{Definition: Definition{Title: "旧任务", Ref: "v2:old"}, Status: Done, Summary: "做完了", DoneAt: &done}
+	_, _, err := b.Import(in, dev)
+	wantCode(t, err, ErrForbidden)
+	x, created, err := b.Import(in, human)
+	if err != nil || !created || x.Status != Done || !x.DoneAt.Equal(done) || x.Summary != "做完了" {
+		t.Fatalf("import: %+v %v %v", x, created, err)
+	}
+	again, created, err := b.Import(in, human)
+	if err != nil || created || again.ID != x.ID {
+		t.Fatalf("re-import must be idempotent: %+v %v %v", again, created, err)
+	}
+	_, _, err = b.Import(Imported{Definition: Definition{Title: "x"}, Status: Ready}, human)
+	wantCode(t, err, ErrInvalid)
+	_, _, err = b.Import(Imported{Definition: Definition{Title: "x", Ref: "v2:x"}, Status: Developing}, human)
+	wantCode(t, err, ErrInvalid)
+	v, _, _ := b.Import(Imported{Definition: Definition{Title: "待验证", Ref: "v2:v"}, Status: Verifying}, human)
+	if n := must(b.Next(verifier, RoleVerify)); n == nil || n.ID != v.ID {
+		t.Fatalf("imported verifying task is in the verify queue: %+v", n)
+	}
+}

@@ -74,6 +74,8 @@ type Definition struct {
 	HumanVerify bool     `json:"human_verify,omitempty"`
 	// Origin is the task this one was found from, for example a bug a verifier hit.
 	Origin string `json:"origin,omitempty"`
+	// Ref is an outside identity, for example "v2:fix-login" for imported work.
+	Ref string `json:"ref,omitempty"`
 }
 
 // Brief tells a person what to verify, how and where to look.

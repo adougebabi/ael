@@ -224,14 +224,17 @@ type Proposal struct {
 	Content string `json:"content,omitempty"`
 	// BaseHash is the file version the change was made against; empty means
 	// the file must not exist yet.
-	BaseHash string      `json:"base_hash"`
-	Title    string      `json:"title"`
-	Reason   string      `json:"reason,omitempty"`
-	Source   string      `json:"source"`
-	Task     string      `json:"task,omitempty"`
-	Decision string      `json:"decision,omitempty"`
-	Author   task.Actor  `json:"author"`
-	Status   string      `json:"status"`
+	BaseHash string     `json:"base_hash"`
+	Title    string     `json:"title"`
+	Reason   string     `json:"reason,omitempty"`
+	Source   string     `json:"source"`
+	Task     string     `json:"task,omitempty"`
+	Decision string     `json:"decision,omitempty"`
+	Author   task.Actor `json:"author"`
+	Status   string     `json:"status"`
+	// Review keeps a person's own proposal open for review, for example a
+	// spec a migration could not settle.
+	Review   bool        `json:"review,omitempty"`
 	Note     string      `json:"note,omitempty"` // reviewer note or why it went stale
 	Reviewer *task.Actor `json:"reviewer,omitempty"`
 	Commit   string      `json:"commit,omitempty"` // commit that applied it, when known
@@ -306,7 +309,8 @@ func (h *Hub) BaseContent(p *Proposal) (string, error) {
 }
 
 // Propose records a change to a knowledge file. A person's change is
-// approved at once; an agent's change waits in the inbox. Agents may not
+// approved at once unless it asks for review; an agent's change waits in
+// the inbox. Agents may not
 // change the direction anchor; they raise a decision instead.
 func (h *Hub) Propose(project string, p Proposal, by task.Actor) (*Proposal, error) {
 	if _, err := h.project(project); err != nil {
@@ -350,7 +354,7 @@ func (h *Hub) Propose(project string, p Proposal, by task.Actor) (*Proposal, err
 		p.Source = SourceAgent
 	}
 	p.Status, p.Reviewer, p.Note = ProposalOpen, nil, ""
-	if by.Kind == task.Human {
+	if by.Kind == task.Human && !p.Review {
 		p.Status, p.Reviewer = ProposalApproved, &by
 	}
 	err := h.write(func(tx *sql.Tx) error {

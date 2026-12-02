@@ -59,6 +59,7 @@ func init() {
 		"spec":    {"propose | review: propose a knowledge change, or review one (person)", cmdSpec},
 		"inbox":   {"what waits for a person", cmdInbox},
 		"report":  {"make a periodic direction report (person only), or list them", cmdReport},
+		"migrate": {"v2 export-tasks | plan | apply: move an AEL v2 project to v3", cmdMigrate},
 		"server":  {"start | user | project | token | backup: run and administer a server", cmdServer},
 		"version": {"print the version", func(e *Env, _ []string) error { fmt.Fprintln(e.Stdout, "ael", Version); return nil }},
 	}

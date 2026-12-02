@@ -54,6 +54,7 @@ func (h *Hub) Handler(ui fs.FS) http.Handler {
 
 	p("GET /api/projects/{p}/tasks", h.listTasks)
 	p("POST /api/projects/{p}/tasks", h.createTask)
+	p("POST /api/projects/{p}/tasks/import", h.importTask)
 	p("GET /api/projects/{p}/tasks/{id}", h.getTask)
 	p("PUT /api/projects/{p}/tasks/{id}", h.editTask)
 	p("POST /api/projects/{p}/tasks/{id}/{action}", h.taskAction)
@@ -292,6 +293,15 @@ func (h *Hub) createTask(_ http.ResponseWriter, r *http.Request, p *Principal) (
 	return h.Board(r.PathValue("p")).Create(in.Definition, p.Actor, in.Draft)
 }
 
+func (h *Hub) importTask(_ http.ResponseWriter, r *http.Request, p *Principal) (any, error) {
+	var in task.Imported
+	if err := decode(r, &in, maxBody); err != nil {
+		return nil, err
+	}
+	t, created, err := h.Board(r.PathValue("p")).Import(in, p.Actor)
+	return map[string]any{"task": t, "created": created}, err
+}
+
 func (h *Hub) getTask(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
 	b := h.Board(r.PathValue("p"))
 	t, err := b.Get(r.PathValue("id"))
@@ -522,11 +532,12 @@ func (h *Hub) propose(_ http.ResponseWriter, r *http.Request, p *Principal) (any
 		Title    string `json:"title"`
 		Reason   string `json:"reason"`
 		Task     string `json:"task"`
+		Review   bool   `json:"review"`
 	}
 	if err := decode(r, &in, maxBody); err != nil {
 		return nil, err
 	}
-	return h.Propose(r.PathValue("p"), Proposal{Path: in.Path, Delete: in.Delete, Content: in.Content, BaseHash: in.BaseHash, Title: in.Title, Reason: in.Reason, Task: in.Task}, p.Actor)
+	return h.Propose(r.PathValue("p"), Proposal{Path: in.Path, Delete: in.Delete, Content: in.Content, BaseHash: in.BaseHash, Title: in.Title, Reason: in.Reason, Task: in.Task, Review: in.Review}, p.Actor)
 }
 
 func (h *Hub) getProposal(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
