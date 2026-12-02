@@ -5,7 +5,7 @@ import { statusText, when } from "../text";
 import type { Status, Task } from "../types";
 import AppIcon from "./AppIcon.vue";
 
-const props = defineProps<{ task: Task; child?: boolean; expandable?: boolean; expanded?: boolean }>();
+const props = defineProps<{ task: Task; child?: boolean; expandable?: boolean; expanded?: boolean; showParent?: boolean }>();
 defineEmits<{ toggle: [] }>();
 const tone = (s: Status) => (s === "done" ? "done" : s === "cancelled" ? "" : s === "human_verify" || s === "waiting_decision" || s === "draft" ? "amber" : "blue");
 const c = computed(() => props.task.children);
@@ -32,6 +32,7 @@ const owner = computed(() => {
       <span v-else class="wb-task-icon"><AppIcon :name="c ? 'branch' : 'workbench'" /></span>
       <div class="wb-task-info">
         <a class="wb-task-title" :href="href('/tasks/' + task.id)"><span class="muted" style="font-weight:500;margin-right:6px">{{ task.id }}</span>{{ task.definition.title }}</a>
+        <div v-if="showParent && task.definition.parent" class="wb-task-subtitle"><AppIcon name="branch" :size="12" /> 属于 <a :href="href('/tasks/' + task.definition.parent)">{{ task.definition.parent }}</a></div>
         <div v-if="subtitle" class="wb-task-subtitle" :class="{ blocked: task.status === 'draft' }">{{ subtitle }}</div>
       </div>
     </div>

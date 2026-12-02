@@ -24,11 +24,13 @@ const error = ref("");
 const mirror = ref<Mirror | null>(null);
 const creating = ref(false);
 const limit = 50;
-// Searching shows every match, subtasks included; otherwise the list shows
-// top-level tasks and big tasks unfold into their subtasks.
-const flat = computed(() => !!q.value.trim());
+// "未完成" and "全部" show top-level tasks, and big tasks unfold into their
+// subtasks. The narrower tabs and searches list every matching task,
+// subtasks included, so nothing waiting there hides under its parent.
+const grouped = (i: number) => (i === 0 || i === groups.length - 1) && !q.value.trim();
+const flat = computed(() => !grouped(group.value));
 
-const query = (i: number, extra: Record<string, string | number>) => p("tasks", { status: groups[i][1].join(","), direction: direction.value, parent: flat.value ? "" : "-", q: q.value, ...extra });
+const query = (i: number, extra: Record<string, string | number>) => p("tasks", { status: groups[i][1].join(","), direction: direction.value, parent: grouped(i) ? "-" : "", q: q.value, ...extra });
 async function load() {
   try {
     const r = await api.get<{ items: Task[]; total: number }>(query(group.value, { limit, offset: offset.value }));
@@ -36,7 +38,8 @@ async function load() {
   } catch (e) { error.value = explain(e); }
 }
 async function loadCounts() {
-  try { counts.value = await Promise.all(groups.map((_, i) => api.get<{ total: number }>(query(i, { limit: 1 })).then((r) => r.total))); } catch {}
+  // Counts include subtasks, so a tab's number is the work in that state.
+  try { counts.value = await Promise.all(groups.map((_, i) => api.get<{ total: number }>(query(i, { limit: 1, parent: "" })).then((r) => r.total))); } catch {}
 }
 onMounted(async () => { load(); loadCounts(); try { mirror.value = await api.get<Mirror>(p("knowledge")); } catch {} });
 watch([group, direction], () => { offset.value = 0; go("/tasks", { g: group.value ? String(group.value) : "", direction: direction.value, q: q.value }); load(); loadCounts(); });
@@ -80,13 +83,14 @@ const waiting = computed(() => counts.value[2] ?? 0);
     <div class="wb-list-head"><span>工作事项</span><span>当前情况</span><span>负责方</span><span></span></div>
     <div v-if="error" class="alert" role="alert">{{ error }}</div>
     <template v-for="x in items" :key="x.id">
-      <TaskRow :task="x" :expandable="!flat && !!x.children" :expanded="x.id in unfolded" @toggle="toggle(x)" />
+      <TaskRow :task="x" :expandable="!flat && !!x.children" :expanded="x.id in unfolded" :show-parent="flat" @toggle="toggle(x)" />
       <div v-if="x.id in unfolded" class="wb-row-children" :aria-label="x.id + ' 的子任务'">
         <div v-if="!unfolded[x.id]" class="wb-children-note">加载中…</div>
         <TaskRow v-for="c in unfolded[x.id] || []" :key="c.id" :task="c" child />
       </div>
     </template>
     <div v-if="!items.length && !error" class="wb-empty wb-list-empty">没有任务</div>
+    <div v-if="!flat && items.length && total < (counts[group] ?? 0)" class="wb-list-footer"><span>这里列出 {{ total }} 个顶层任务；数字 {{ counts[group] }} 含子任务，展开大任务可以看到。</span></div>
     <div v-if="total > limit" class="wb-list-footer">
       <span class="muted small">{{ offset + 1 }}–{{ Math.min(offset + limit, total) }} / {{ total }}</span>
       <span class="spacer"></span>

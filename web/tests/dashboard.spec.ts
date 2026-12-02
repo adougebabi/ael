@@ -98,6 +98,12 @@ test("big tasks unfold into subtasks", async () => {
   await expect(page.getByRole("link", { name: /统一按钮禁用/ })).toBeVisible();
   await shot("3-tasks-tree");
 
+  // Narrower tabs list subtasks themselves, with their parent.
+  await page.getByRole("tab", { name: /^已完成/ }).click();
+  const done = page.locator(".wb-task-row", { hasText: "统一按钮禁用" });
+  await expect(done).toContainText("属于 T-5");
+  await page.getByRole("tab", { name: /^未完成/ }).click();
+  await expect(page.getByRole("tab", { name: /^未完成/ })).toContainText("3");
   await row.getByRole("link", { name: /表单体验整体改造/ }).click();
   await expect(page.locator(".wb-situation")).toContainText("等 1 个子任务完成");
   await page.getByRole("button", { name: "新建子任务" }).first().click();
