@@ -15,7 +15,7 @@
 |---|---:|---|---|
 | `core` | 14,279 | **重写** | 新建 `internal/task`，只包含状态机、领取（执行者 + 到期时间）、退回计数、决策项和验证项。可以参考的只有 `model.go` 的 Definition 字段和 `review_brief.go`（验证说明结构）。其余文件全部删除，包括 candidate、lease、epic、decomposition、findings、remote_*、authority_*、workbench、verify 等。 |
 | `knowledge` | 1,614 | **改造** | 保留 `knowledge.go` 的 Record、ReadAll、Validate、Search、inScope，`browse.go` 的浏览和摘要，以及 `catalog.go` 的 parseSource。先解除对 `core.Service` 的依赖，再把目录改为 `.ael/specs` 和 `.ael/decisions`。删除 `authority.go`、`finding_changes.go`、`versions.go`（版本改由 Git 和 Server 镜像提供），以及 `changes.go` 中由任务生成的演进逻辑。演进只从知识文件的变更生成。 |
-| `server` | 12,433 | **改造** | 保留 `server.go` 的路由骨架、`standalone_http.go` 和 `standalone_store.go`（用户、项目、token、登录，去掉成员角色矩阵）、`server_backup.go`、`server_restore.go`、`standalone_health.go`、`client_release.go`（推荐客户端版本）。删除 artifact_*、authority_import、portable_*、remote_runner*、remote_findings、finding_*、remote_epic_integration、remote_queue、remote_recovery、clone_access、maintenance（drain/quiesce）、onboarding、migration。新增：任务 API、三个收件箱、知识镜像和变更提案、周期报告、Agent 指引下发。 |
+| `server` | 12,433 | **由新包替代** | 新 Server 写在 `internal/hub`。认证沿用原来的做法（PBKDF2、只存 token 哈希、CSRF），但代码重写，因为原实现和 `core`、旧 store 耦合。旧包在第 6 步删除。 |
 | `store` | 346 | **改造** | 保留 SQLite 打开方式（WAL、busy_timeout），重写表结构。删除 workspace_locks、outbox、submissions。 |
 | `release` | 787 | **保留** | manifest、source、package 继续用于 Server 镜像和客户端 CLI 的签名发行。 |
 | `bootstrap` | 4,401 | **改造（大幅缩减）** | 只保留 `upgrade.go`、`upgrade_check.go`、`update_source.go` 中机器级客户端升级的部分。删除 portable、clone_runtime、remote_entry、authority_transfer、project_upgrade、update_project、update_guard、update_maintenance、rollback 等，因为项目内不再携带运行时。`bootstrap.go` 的 init 重写为只写 `.ael/project.json` 和入口说明。 |

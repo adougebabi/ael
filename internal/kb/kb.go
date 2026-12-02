@@ -98,9 +98,13 @@ type Base struct {
 
 // Load reads all knowledge below root. It only fails on I/O errors that make
 // the whole read unreliable; invalid files are reported as Issues.
-func Load(root string) (*Base, error) {
+func Load(root string) (*Base, error) { return LoadFS(os.DirFS(root)) }
+
+// LoadFS reads knowledge from a file system rooted at the project root, for
+// example a checkout or a snapshot the server holds in memory.
+func LoadFS(fsys fs.FS) (*Base, error) {
 	b := &Base{Docs: []Doc{}, Issues: []Issue{}}
-	raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(DirectionFile)))
+	raw, err := fs.ReadFile(fsys, DirectionFile)
 	switch {
 	case err == nil:
 		d, perr := Parse(DirectionFile, raw)
@@ -113,7 +117,7 @@ func Load(root string) (*Base, error) {
 		return nil, err
 	}
 	for _, dir := range []string{SpecsDir, DecisionsDir} {
-		if err := b.walk(root, dir); err != nil {
+		if err := b.walk(fsys, dir); err != nil {
 			return nil, err
 		}
 	}
@@ -122,41 +126,42 @@ func Load(root string) (*Base, error) {
 	return b, nil
 }
 
-func (b *Base) walk(root, dir string) error {
-	base := filepath.Join(root, filepath.FromSlash(dir))
-	err := filepath.WalkDir(base, func(p string, d fs.DirEntry, err error) error {
+func (b *Base) walk(fsys fs.FS, dir string) error {
+	return fs.WalkDir(fsys, dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
-			if p == base && errors.Is(err, fs.ErrNotExist) {
+			if p == dir && errors.Is(err, fs.ErrNotExist) {
 				return nil
 			}
 			return err
 		}
 		if d.Type()&fs.ModeSymlink != 0 {
-			rel, _ := filepath.Rel(root, p)
-			b.Issues = append(b.Issues, Issue{filepath.ToSlash(rel), "SYMLINK_IGNORED", "knowledge files must be regular files"})
+			b.Issues = append(b.Issues, Issue{p, "SYMLINK_IGNORED", "knowledge files must be regular files"})
 			return nil
 		}
 		if d.IsDir() || !strings.HasSuffix(d.Name(), ".md") {
 			return nil
 		}
-		rel, err := filepath.Rel(root, p)
+		raw, err := fs.ReadFile(fsys, p)
 		if err != nil {
 			return err
 		}
-		rel = filepath.ToSlash(rel)
-		raw, err := os.ReadFile(p)
-		if err != nil {
-			return err
-		}
-		doc, perr := Parse(rel, raw)
+		doc, perr := Parse(p, raw)
 		if perr != nil {
-			b.Issues = append(b.Issues, asIssue(rel, perr))
+			b.Issues = append(b.Issues, asIssue(p, perr))
 			return nil
 		}
 		b.Docs = append(b.Docs, doc)
 		return nil
 	})
-	return err
+}
+
+// IsKnowledgePath reports whether a slash path relative to the project root
+// is a knowledge file that sync may read or write.
+func IsKnowledgePath(p string) bool {
+	if p != path.Clean(p) || strings.HasPrefix(p, "/") || strings.Contains(p, "..") || !strings.HasSuffix(p, ".md") {
+		return false
+	}
+	return p == DirectionFile || strings.HasPrefix(p, SpecsDir+"/") || strings.HasPrefix(p, DecisionsDir+"/")
 }
 
 func asIssue(p string, err error) Issue {

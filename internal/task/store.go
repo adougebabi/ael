@@ -161,3 +161,11 @@ func scanTasks(rows *sql.Rows) ([]Task, error) {
 func placeholders(n int) string {
 	return strings.TrimSuffix(strings.Repeat("?,", n), ",")
 }
+
+// BackupTo writes a consistent copy of the store to a new file.
+func (s *Store) BackupTo(path string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.Exec("VACUUM INTO ?", path)
+	return err
+}
