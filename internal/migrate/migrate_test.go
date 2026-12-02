@@ -233,12 +233,14 @@ func TestExportFormat(t *testing.T) {
 		json.RawMessage(`{"board":"confirmation","blocking_reasons":[],"task":{"definition":{"id":"a","title":"等确认"},"status":"open","current_step":"verify"}}`),
 		json.RawMessage(`{"board":"pending","blocking_reasons":["依赖 b"],"task":{"definition":{"id":"c","title":"阻塞"},"status":"open","current_step":"execute"}}`),
 		json.RawMessage(`{"board":"active","task":{"definition":{"id":"a","title":"重复"},"status":"open"}}`),
+		json.RawMessage(`{"board":"pending","blocking_reasons":[],"task":{"definition":{"id":"d","title":"排队","acceptance":["能用"]},"status":"open","current_step":"define"}}`),
+		json.RawMessage(`{"board":"pending","blocking_reasons":[],"task":{"definition":{"id":"e","title":"待验"},"status":"open","current_step":"verify"}}`),
 	}}
 	raw, _ := json.Marshal(ex)
 	path := filepath.Join(t.TempDir(), "export.json")
 	os.WriteFile(path, raw, 0o600)
 	tasks, _, err := LoadExport(path)
-	if err != nil || len(tasks) != 2 {
+	if err != nil || len(tasks) != 4 {
 		t.Fatalf("export: %+v %v", tasks, err)
 	}
 	p := &Plan{}
@@ -248,5 +250,8 @@ func TestExportFormat(t *testing.T) {
 	}
 	if p.Tasks[1].Status != task.Draft || !strings.Contains(p.Tasks[1].Import.DraftReason, "依赖 b") {
 		t.Fatalf("pending board: %+v", p.Tasks[1])
+	}
+	if p.Tasks[2].Status != task.Ready || p.Tasks[3].Status != task.Verifying {
+		t.Fatalf("queued, unblocked tasks follow their step: %+v %+v", p.Tasks[2], p.Tasks[3])
 	}
 }

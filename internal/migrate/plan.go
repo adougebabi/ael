@@ -339,7 +339,7 @@ func (p *Plan) planTasks(tasks []V2Task) {
 			in.Status, in.DraftReason = task.Draft, "v2 中已暂缓"
 		case t.Confirmation || t.Board == "confirmation":
 			in.Status, in.DraftReason = task.Draft, "v2 中等待人工确认"
-		case t.Board == "pending":
+		case t.Board == "pending" && len(t.Blocking) > 0:
 			in.Status, in.DraftReason = task.Draft, "v2 中被阻塞："+strings.Join(t.Blocking, "；")
 		case t.Step == "execute":
 			in.Status = task.Ready
@@ -347,8 +347,11 @@ func (p *Plan) planTasks(tasks []V2Task) {
 		case t.Step == "verify" || t.Step == "deliver":
 			in.Status = task.Verifying
 			item.Note = "v2 中已开发完，进入验证队列"
+		case len(t.Acceptance) > 0:
+			in.Status = task.Ready
+			item.Note = "v2 中尚未开始（" + stepText[t.Step] + "阶段），定义含验收条件"
 		default:
-			in.Status, in.DraftReason = task.Draft, "v2 中仍在"+stepText[t.Step]+"阶段，请确认后转为待开发"
+			in.Status, in.DraftReason = task.Draft, "v2 中仍在"+stepText[t.Step]+"阶段且没有验收条件，请补充后确认"
 		}
 		if t.Failure != "" && in.Status != task.Done && in.Status != task.Cancelled {
 			in.Goal += "\n\nv2 最近一次失败：" + t.Failure
