@@ -39,14 +39,14 @@ type KnowledgeItem struct {
 
 // TaskItem maps one v2 task.
 type TaskItem struct {
-	V2ID    string        `json:"v2_id"`
-	Title   string        `json:"title"`
-	V2State string        `json:"v2_state"`
+	V2ID    string `json:"v2_id"`
+	Title   string `json:"title"`
+	V2State string `json:"v2_state"`
 	// V2Parent is the v2 id of the larger task; apply links them after import.
-	V2Parent string `json:"v2_parent,omitempty"`
-	Status  task.Status   `json:"status"`
-	Note    string        `json:"note,omitempty"`
-	Import  task.Imported `json:"import"`
+	V2Parent string        `json:"v2_parent,omitempty"`
+	Status   task.Status   `json:"status"`
+	Note     string        `json:"note,omitempty"`
+	Import   task.Imported `json:"import"`
 }
 
 // Removal is a v2 file or directory deleted on apply.
