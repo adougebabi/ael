@@ -12,3 +12,6 @@ test-results/
 playwright-report/
 
 __pycache__/
+
+# The built dashboard is embedded into the binary and committed.
+!internal/webui/dist/

@@ -101,9 +101,9 @@ func (b *Board) Create(def Definition, actor Actor, draft bool) (*Task, error) {
 	t := &Task{Definition: def, Status: Ready, CreatedBy: actor, CreatedAt: now, UpdatedAt: now}
 	switch {
 	case draft:
-		t.Status, t.DraftReason = Draft, "requested as draft"
+		t.Status, t.DraftReason = Draft, "按要求作为草稿创建"
 	case actor.Kind == Agent && len(def.Direction) == 0:
-		t.Status, t.DraftReason = Draft, "no direction item referenced"
+		t.Status, t.DraftReason = Draft, "没有对应的方向条目"
 	case actor.Kind == Agent && b.Direction != nil:
 		if reason := b.Direction(def.Direction); reason != "" {
 			t.Status, t.DraftReason = Draft, reason

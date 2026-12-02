@@ -176,7 +176,7 @@ func TestProjectLoop(t *testing.T) {
 	// Before any sync, agent tasks cannot be anchored.
 	var tk task.Task
 	e.agent(dev, "POST", base+"/tasks", map[string]any{"title": "早到的任务", "direction": []string{"F1"}}, 200, &tk)
-	if tk.Status != task.Draft || !strings.Contains(tk.DraftReason, "not synced") {
+	if tk.Status != task.Draft || !strings.Contains(tk.DraftReason, "还没有同步方向") {
 		t.Fatalf("no direction yet: %+v", tk)
 	}
 
@@ -198,7 +198,7 @@ func TestProjectLoop(t *testing.T) {
 	}
 	var draft task.Task
 	e.agent(dev, "POST", base+"/tasks", map[string]any{"title": "远程协作", "direction": []string{"N1"}}, 200, &draft)
-	if draft.Status != task.Draft || !strings.Contains(draft.DraftReason, "not doing") {
+	if draft.Status != task.Draft || !strings.Contains(draft.DraftReason, "不做") {
 		t.Fatalf("excluded direction: %+v", draft)
 	}
 
@@ -364,4 +364,32 @@ func TestStaleProposalAndBackup(t *testing.T) {
 	if err := e.h.Backup(out); err == nil {
 		t.Fatal("backup into a non-empty directory must fail")
 	}
+}
+
+func TestDismissStale(t *testing.T) {
+	e := newEnv(t)
+	e.person("POST", "/api/projects", map[string]string{"id": "ael"}, 200, nil)
+	dev := e.token("ael", "agent-b")
+	base := "/api/projects/ael"
+	e.agent(dev, "POST", base+"/sync", SyncRequest{Files: []File{{Path: ".ael/specs/a.md", Content: "# A\n"}}}, 200, nil)
+	var p Proposal
+	e.person("POST", base+"/proposals", map[string]any{"path": ".ael/specs/a.md", "content": "# A2\n", "title": "改"}, 200, &p)
+	e.agent(dev, "POST", base+"/sync", SyncRequest{Stale: []struct {
+		ID     string `json:"id"`
+		Reason string `json:"reason"`
+	}{{p.ID, "changed"}}, Files: []File{{Path: ".ael/specs/a.md", Content: "# A local\n"}}}, 200, nil)
+	e.person("POST", base+"/proposals/"+p.ID+"/review", map[string]any{"approve": true}, 409, nil)
+	e.person("POST", base+"/proposals/"+p.ID+"/review", map[string]any{"approve": false, "note": "不要了"}, 200, &p)
+	if p.Status != ProposalRejected {
+		t.Fatalf("dismissed: %+v", p)
+	}
+	var f struct {
+		Content string
+		Exists  bool
+	}
+	e.person("GET", base+"/knowledge/file?path=.ael/specs/a.md", nil, 200, &f)
+	if !f.Exists || f.Content != "# A local\n" {
+		t.Fatalf("raw file: %+v", f)
+	}
+	e.person("GET", base+"/knowledge/file?path=../x.md", nil, 400, nil)
 }

@@ -68,6 +68,7 @@ func (h *Hub) Handler(ui fs.FS) http.Handler {
 	p("GET /api/projects/{p}/inbox", h.inbox)
 	p("POST /api/projects/{p}/sync", h.sync)
 	p("GET /api/projects/{p}/knowledge", h.knowledge)
+	p("GET /api/projects/{p}/knowledge/file", h.knowledgeFile)
 	p("GET /api/projects/{p}/evolution", h.evolution)
 	p("GET /api/projects/{p}/proposals", h.listProposals)
 	p("POST /api/projects/{p}/proposals", h.propose)
@@ -498,6 +499,39 @@ func (h *Hub) sync(_ http.ResponseWriter, r *http.Request, p *Principal) (any, e
 
 func (h *Hub) knowledge(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
 	return h.Knowledge(r.PathValue("p"))
+}
+
+// knowledgeFile returns the mirrored raw content of one knowledge file, for
+// editing, with any approved changes that sync has not written yet.
+func (h *Hub) knowledgeFile(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	project, path := r.PathValue("p"), r.URL.Query().Get("path")
+	if !kb.IsKnowledgePath(path) {
+		return nil, fail(400, "INVALID", "%s is not a knowledge file", path)
+	}
+	out := map[string]any{"path": path, "exists": false, "content": "", "hash": "", "pending": []Proposal{}}
+	snap, err := h.latestSnapshot(project)
+	if err != nil {
+		return nil, err
+	}
+	if snap != nil && snap.Files[path] != "" {
+		b, err := h.blob(snap.Files[path])
+		if err != nil {
+			return nil, err
+		}
+		out["exists"], out["content"], out["hash"] = true, string(b), snap.Files[path]
+	}
+	approved, err := h.Proposals(project, ProposalApproved, ProposalOpen)
+	if err != nil {
+		return nil, err
+	}
+	pending := []Proposal{}
+	for _, p := range approved {
+		if p.Path == path {
+			pending = append(pending, p)
+		}
+	}
+	out["pending"] = pending
+	return out, nil
 }
 
 func timeParam(r *http.Request, name string) time.Time {

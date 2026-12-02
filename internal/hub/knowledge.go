@@ -181,18 +181,18 @@ func (h *Hub) Knowledge(project string) (*Mirror, error) {
 func (h *Hub) checkDirection(project string, ids []string) string {
 	m, err := h.Knowledge(project)
 	if err != nil {
-		return "direction unavailable: " + err.Error()
+		return "方向锚点读取失败：" + err.Error()
 	}
 	if m.Direction == nil {
-		return "the project has not synced a direction anchor"
+		return "项目还没有同步方向锚点"
 	}
 	for _, id := range ids {
 		it, ok := m.Direction.Item(id)
 		switch {
 		case !ok:
-			return fmt.Sprintf("direction item %s does not exist", id)
+			return fmt.Sprintf("方向条目 %s 不存在", id)
 		case it.Excluded:
-			return fmt.Sprintf("direction item %s is listed as not doing", id)
+			return fmt.Sprintf("方向条目 %s 属于不做的事", id)
 		}
 	}
 	return ""
@@ -408,13 +408,17 @@ func (h *Hub) moveProposal(project, id string, from []string, fn func(p *Proposa
 	return out, err
 }
 
-// Review approves or rejects an open proposal. The person may replace the
-// content before approving.
+// Review approves or rejects an open proposal, or dismisses a stale one.
+// The person may replace the content before approving.
 func (h *Hub) Review(project, id string, approve bool, note string, content *string, by task.Actor) (*Proposal, error) {
 	if by.Kind != task.Human {
 		return nil, fail(403, "FORBIDDEN", "only a person reviews proposals")
 	}
-	return h.moveProposal(project, id, []string{ProposalOpen}, func(p *Proposal) error {
+	from := []string{ProposalOpen}
+	if !approve {
+		from = append(from, ProposalStale) // dismiss a change that could not be written
+	}
+	return h.moveProposal(project, id, from, func(p *Proposal) error {
 		p.Reviewer, p.Note = &by, note
 		if !approve {
 			p.Status = ProposalRejected

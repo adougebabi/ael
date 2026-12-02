@@ -6,6 +6,10 @@ import (
 	"os"
 
 	"ael/internal/cli"
+	"ael/internal/webui"
 )
 
-func main() { os.Exit(cli.Run(cli.DefaultEnv(), os.Args[1:])) }
+func main() {
+	cli.Dashboard = webui.FS()
+	os.Exit(cli.Run(cli.DefaultEnv(), os.Args[1:]))
+}

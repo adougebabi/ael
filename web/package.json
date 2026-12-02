@@ -1,14 +1,12 @@
 {
   "name": "ael-dashboard",
   "private": true,
-  "version": "0.1.28",
+  "version": "0.3.0",
   "type": "module",
   "scripts": {
     "build": "vue-tsc --noEmit && vite build",
     "dev": "vite",
-    "dev:mock": "vite --mode mock",
-    "test:e2e": "playwright test",
-    "test:usability": "playwright test --config=playwright.usability.config.ts"
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "markdown-it": "^15.0.3",
