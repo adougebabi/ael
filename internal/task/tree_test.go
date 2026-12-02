@@ -141,3 +141,55 @@ func must2[A, B any](a A, b B, err error) (A, B) {
 	}
 	return a, b
 }
+
+func TestParentWaitingElsewhereStillRollsUp(t *testing.T) {
+	b, _ := newBoard(t)
+	// A draft parent whose subtasks finish goes to verification when confirmed.
+	draft := must(b.Create(Definition{Title: "草稿大任务"}, human, true))
+	c := must(b.Create(Definition{Title: "子", Parent: draft.ID, Verify: VerifyNone}, human, false))
+	must(b.Take(c.ID, dev, RoleDev, 0))
+	must(b.Done(c.ID, dev, "ok", nil, nil))
+	if s := must(b.Get(draft.ID)).Status; s != Draft {
+		t.Fatalf("draft must wait for a person: %s", s)
+	}
+	if s := must(b.Confirm(draft.ID, human, "")).Status; s != Verifying {
+		t.Fatalf("confirmed draft with finished subtasks: %s", s)
+	}
+
+}
+
+func TestSetParentKeepsStatesConsistent(t *testing.T) {
+	b, _ := newBoard(t)
+	finished := must(b.Create(Definition{Title: "已完成的大任务", Verify: VerifyNone}, human, false))
+	must(b.Take(finished.ID, dev, RoleDev, 0))
+	must(b.Done(finished.ID, dev, "ok", nil, nil))
+	open := must(b.Create(Definition{Title: "未结束"}, human, false))
+	_, err := b.SetParent(open.ID, finished.ID, human)
+	wantCode(t, err, ErrState)
+
+	// Moving the last open subtask away lets the old parent verify as a whole.
+	p := must(b.Create(Definition{Title: "大任务"}, human, false))
+	done := must(b.Create(Definition{Title: "做完的", Parent: p.ID, Verify: VerifyNone}, human, false))
+	stray := must(b.Create(Definition{Title: "放错了", Parent: p.ID}, human, false))
+	must(b.Take(done.ID, dev, RoleDev, 0))
+	must(b.Done(done.ID, dev, "ok", nil, nil))
+	must(b.SetParent(stray.ID, "", human))
+	if s := must(b.Get(p.ID)).Status; s != Verifying {
+		t.Fatalf("old parent: %s", s)
+	}
+
+	// Moving open work under a parent someone develops hands that parent back.
+	q := must(b.Create(Definition{Title: "另一个大任务"}, human, false))
+	must(b.Take(q.ID, dev, RoleDev, 0))
+	must(b.SetParent(stray.ID, q.ID, human))
+	if x := must(b.Get(q.ID)); x.Status != Ready || x.Claim != nil || x.Children.Open != 1 {
+		t.Fatalf("new parent: %+v", x)
+	}
+
+	// Setting the same parent again records nothing.
+	before := len(must(b.Events(stray.ID, stray.CreatedAt)))
+	must(b.SetParent(stray.ID, q.ID, human))
+	if after := len(must(b.Events(stray.ID, stray.CreatedAt))); after != before {
+		t.Fatalf("no-op wrote %d events", after-before)
+	}
+}

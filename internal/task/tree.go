@@ -134,7 +134,21 @@ func (b *Board) rollUp(tx *sql.Tx, parentID string) error {
 	if err != nil {
 		return err
 	}
-	if p.Status != Ready && p.Status != Developing {
+	switch p.Status {
+	case Ready, Developing:
+	case WaitingDecision, Draft:
+		// Decide later: a draft is checked when confirmed, a waiting task
+		// resumes into verification once its decisions are made.
+		c, err := childStats(tx, b.project, parentID)
+		if err != nil {
+			return err
+		}
+		if x := c[parentID]; x != nil && x.Open == 0 && x.Done > 0 && p.Status == WaitingDecision {
+			p.ResumeTo = Verifying
+			return putTask(tx, b.project, p)
+		}
+		return nil
+	default:
 		return nil
 	}
 	stats, err := childStats(tx, b.project, parentID)
@@ -168,18 +182,41 @@ func (b *Board) SetParent(id, parent string, actor Actor) (*Task, error) {
 		return nil, err
 	}
 	parent = strings.TrimSpace(parent)
+	if cur, err := b.Get(id); err != nil || cur.Parent == parent {
+		return cur, err // unchanged: no event, so re-running a migration stays quiet
+	}
+	var old string
 	t, err := b.mutate(id, actor, "parent", func(tx *sql.Tx, t *Task, e *Event) error {
 		if parent != "" {
-			if _, err := checkParent(tx, b.project, id, parent); err != nil {
+			p, err := checkParent(tx, b.project, id, parent)
+			if err != nil {
 				return err
 			}
+			if t.Status.Open() {
+				// Open work joins a parent only while that parent still waits
+				// for its parts, as when splitting.
+				switch p.Status {
+				case Draft, Ready:
+				case Developing:
+					p.Status, p.Claim, p.UpdatedAt = Ready, nil, e.At
+					if err := putTask(tx, b.project, p); err != nil {
+						return err
+					}
+					if err := addEvent(tx, b.project, Event{Task: p.ID, At: e.At, Actor: actor, Kind: "split", From: Developing, To: Ready, Note: "移入子任务 " + id}); err != nil {
+						return err
+					}
+				default:
+					return errf(ErrState, "task %s is %s; unfinished work cannot be moved under it", p.ID, p.Status)
+				}
+			}
 		}
-		if t.Parent == parent {
-			e.Note = "上级任务未变"
-			return nil
-		}
+		old = t.Parent
 		e.Note = "上级任务：" + orNone(t.Parent) + " → " + orNone(parent)
 		t.Parent = parent
+		if old != "" && t.Status.Open() {
+			// The old parent may have been waiting only for this task.
+			return b.rollUpAfter(tx, t, old)
+		}
 		return nil
 	})
 	if err != nil {
@@ -210,4 +247,12 @@ func orNone(s string) string {
 		return "无"
 	}
 	return s
+}
+
+// rollUpAfter stores t first so the old parent's counts no longer include it.
+func (b *Board) rollUpAfter(tx *sql.Tx, t *Task, parentID string) error {
+	if err := putTask(tx, b.project, t); err != nil {
+		return err
+	}
+	return b.rollUp(tx, parentID)
 }

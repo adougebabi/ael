@@ -289,12 +289,21 @@ func (b *Board) Confirm(id string, actor Actor, note string) (*Task, error) {
 	if err := requireHuman(actor, "confirm a draft"); err != nil {
 		return nil, err
 	}
-	return b.mutate(id, actor, "confirm", func(_ *sql.Tx, t *Task, e *Event) error {
+	return b.mutate(id, actor, "confirm", func(tx *sql.Tx, t *Task, e *Event) error {
 		if t.Status != Draft {
 			return errf(ErrState, "task %s is %s, not draft", id, t.Status)
 		}
 		t.Status, t.DraftReason = Ready, ""
 		e.Note = note
+		// A draft whose subtasks have all finished goes straight to verification.
+		stats, err := childStats(tx, b.project, t.ID)
+		if err != nil {
+			return err
+		}
+		if c := stats[t.ID]; c != nil && c.Open == 0 && c.Done > 0 {
+			t.Status = Verifying
+			e.Note = strings.TrimSpace(note + " 子任务已全部结束，进入整体验收")
+		}
 		return nil
 	})
 }
