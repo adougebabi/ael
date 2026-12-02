@@ -335,7 +335,7 @@ func TestContextBudget(t *testing.T) {
 		t.Fatalf("closest specs first within budget: %+v / %+v", ids(out.Specs), ids(out.Listed))
 	}
 	text := w.ok("dev", "context", "--paths", "web/src/forms/Login.vue", "--budget", "4000")
-	if !strings.Contains(text, "全文 1 条") || !strings.Contains(text, "web.md") || len(text) > 12000 {
+	if !strings.Contains(text, "全文 1 条") || !strings.Contains(text, "web.md") || len(text) > 14000 { // guidance plus one spec within the budget
 		t.Fatalf("listed specs only show title and path (%d bytes)", len(text))
 	}
 }

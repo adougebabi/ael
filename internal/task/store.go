@@ -88,7 +88,9 @@ func getTask(q queryer, project, id string) (*Task, error) {
 }
 
 func putTask(tx *sql.Tx, project string, t *Task) error {
-	body, err := json.Marshal(t)
+	stored := *t
+	stored.Children = nil // derived when read
+	body, err := json.Marshal(&stored)
 	if err != nil {
 		return err
 	}

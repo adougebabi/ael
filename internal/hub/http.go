@@ -293,7 +293,7 @@ func intParam(r *http.Request, name string) int {
 
 func (h *Hub) listTasks(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
 	q := r.URL.Query()
-	f := task.Filter{Direction: q.Get("direction"), Text: q.Get("q"), Limit: intParam(r, "limit"), Offset: intParam(r, "offset")}
+	f := task.Filter{Direction: q.Get("direction"), Parent: q.Get("parent"), Text: q.Get("q"), Limit: intParam(r, "limit"), Offset: intParam(r, "offset")}
 	for _, s := range strings.Split(q.Get("status"), ",") {
 		if s != "" {
 			f.Status = append(f.Status, task.Status(s))
@@ -346,7 +346,11 @@ func (h *Hub) getTask(_ http.ResponseWriter, r *http.Request, _ *Principal) (any
 			decisions = append(decisions, d)
 		}
 	}
-	return map[string]any{"task": t, "events": events, "decisions": decisions}, nil
+	children, err := b.Children(t.ID)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"task": t, "events": events, "decisions": decisions, "children": children}, nil
 }
 
 func (h *Hub) editTask(_ http.ResponseWriter, r *http.Request, p *Principal) (any, error) {
@@ -369,6 +373,7 @@ func (h *Hub) taskAction(_ http.ResponseWriter, r *http.Request, p *Principal) (
 		Summary     string      `json:"summary"`
 		Commits     []string    `json:"commits"`
 		Brief       *task.Brief `json:"brief"`
+		Parent      string      `json:"parent"`
 	}
 	if err := decode(r, &in, maxBody); err != nil {
 		return nil, err
@@ -389,6 +394,8 @@ func (h *Hub) taskAction(_ http.ResponseWriter, r *http.Request, p *Principal) (
 		return b.Confirm(id, a, in.Note)
 	case "cancel":
 		return b.Cancel(id, a, in.Reason)
+	case "parent":
+		return b.SetParent(id, in.Parent, a)
 	}
 	return nil, fail(404, "NOT_FOUND", "unknown task action %s", r.PathValue("action"))
 }

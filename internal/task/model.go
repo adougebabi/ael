@@ -76,6 +76,18 @@ type Definition struct {
 	Origin string `json:"origin,omitempty"`
 	// Ref is an outside identity, for example "v2:fix-login" for imported work.
 	Ref string `json:"ref,omitempty"`
+	// Parent is the larger task this one is part of. A task with open
+	// children waits for them; when they are all finished it goes to
+	// verification as a whole. Edit keeps it; SetParent changes it.
+	Parent string `json:"parent,omitempty"`
+}
+
+// Progress counts the children of a task.
+type Progress struct {
+	Total     int `json:"total"`
+	Open      int `json:"open"`
+	Done      int `json:"done"`
+	Cancelled int `json:"cancelled"`
 }
 
 // Brief tells a person what to verify, how and where to look.
@@ -111,6 +123,8 @@ type Task struct {
 	CreatedAt time.Time  `json:"created_at"`
 	UpdatedAt time.Time  `json:"updated_at"`
 	DoneAt    *time.Time `json:"done_at,omitempty"`
+	// Children is filled when the task is read; it is not stored.
+	Children *Progress `json:"children,omitempty"`
 }
 
 // Claimed reports whether someone other than a holds an unexpired claim.

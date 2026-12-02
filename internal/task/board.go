@@ -40,6 +40,7 @@ func (b *Board) mutate(id string, actor Actor, kind string, fn func(tx *sql.Tx, 
 		if err != nil {
 			return err
 		}
+		from := t.Status
 		e := Event{Task: id, At: b.now(), Actor: actor, Kind: kind, From: t.Status}
 		if err := fn(tx, t, &e); err != nil {
 			return err
@@ -53,8 +54,17 @@ func (b *Board) mutate(id string, actor Actor, kind string, fn func(tx *sql.Tx, 
 			return err
 		}
 		out = t
-		return addEvent(tx, b.project, e)
+		if err := addEvent(tx, b.project, e); err != nil {
+			return err
+		}
+		if from.Open() && !t.Status.Open() && t.Parent != "" {
+			return b.rollUp(tx, t.Parent)
+		}
+		return nil
 	})
+	if err == nil {
+		err = b.fill(b.store.db, out)
+	}
 	return out, err
 }
 
@@ -97,6 +107,13 @@ func (b *Board) Create(def Definition, actor Actor, draft bool) (*Task, error) {
 	if err := cleanDefinition(&def); err != nil {
 		return nil, err
 	}
+	def.Parent = strings.TrimSpace(def.Parent)
+	if def.Parent != "" && len(def.Direction) == 0 {
+		// A subtask serves what its parent serves unless it says otherwise.
+		if p, err := b.Get(def.Parent); err == nil {
+			def.Direction = slices.Clone(p.Direction)
+		}
+	}
 	now := b.now()
 	t := &Task{Definition: def, Status: Ready, CreatedBy: actor, CreatedAt: now, UpdatedAt: now}
 	switch {
@@ -115,6 +132,19 @@ func (b *Board) Create(def Definition, actor Actor, draft bool) (*Task, error) {
 				return err
 			}
 		}
+		var parent *Task
+		if def.Parent != "" {
+			p, err := checkParent(tx, b.project, "", def.Parent)
+			if err != nil {
+				return err
+			}
+			switch p.Status {
+			case Draft, Ready, Developing:
+			default:
+				return errf(ErrState, "task %s is %s; subtasks are added before it goes to verification", p.ID, p.Status)
+			}
+			parent = p
+		}
 		id, err := nextID(tx, b.project, "task", "T")
 		if err != nil {
 			return err
@@ -123,7 +153,23 @@ func (b *Board) Create(def Definition, actor Actor, draft bool) (*Task, error) {
 		if err := putTask(tx, b.project, t); err != nil {
 			return err
 		}
-		return addEvent(tx, b.project, Event{Task: id, At: now, Actor: actor, Kind: "create", To: t.Status, Note: t.DraftReason})
+		if err := addEvent(tx, b.project, Event{Task: id, At: now, Actor: actor, Kind: "create", To: t.Status, Note: t.DraftReason}); err != nil {
+			return err
+		}
+		if parent == nil {
+			return nil
+		}
+		// The parent now waits for its children; whoever held it lets go.
+		e := Event{Task: parent.ID, At: now, Actor: actor, Kind: "split", Note: "新增子任务 " + id + " " + t.Title}
+		if parent.Status == Developing {
+			e.From, e.To = Developing, Ready
+			parent.Status = Ready
+		}
+		parent.Claim, parent.UpdatedAt = nil, now
+		if err := putTask(tx, b.project, parent); err != nil {
+			return err
+		}
+		return addEvent(tx, b.project, e)
 	})
 	if err != nil {
 		return nil, err
@@ -189,6 +235,11 @@ func (b *Board) Import(in Imported, actor Actor) (*Task, bool, error) {
 				return nil
 			}
 		}
+		if in.Parent != "" {
+			if _, err := checkParent(tx, b.project, "", in.Parent); err != nil {
+				return err
+			}
+		}
 		id, err := nextID(tx, b.project, "task", "T")
 		if err != nil {
 			return err
@@ -206,7 +257,13 @@ func (b *Board) Import(in Imported, actor Actor) (*Task, bool, error) {
 }
 
 // Get returns one task.
-func (b *Board) Get(id string) (*Task, error) { return getTask(b.store.db, b.project, id) }
+func (b *Board) Get(id string) (*Task, error) {
+	t, err := getTask(b.store.db, b.project, id)
+	if err != nil {
+		return nil, err
+	}
+	return t, b.fill(b.store.db, t)
+}
 
 // Edit replaces the definition of an open task. Only people edit.
 func (b *Board) Edit(id string, def Definition, actor Actor, reason string) (*Task, error) {
@@ -220,6 +277,7 @@ func (b *Board) Edit(id string, def Definition, actor Actor, reason string) (*Ta
 		if !t.Status.Open() {
 			return errf(ErrState, "task %s is %s", id, t.Status)
 		}
+		def.Parent = t.Parent
 		t.Definition = def
 		e.Note = reason
 		return nil
@@ -281,10 +339,18 @@ func (b *Board) Next(actor Actor, role Role) (*Task, error) {
 	if err != nil {
 		return nil, err
 	}
+	stats, err := childStats(b.store.db, b.project)
+	if err != nil {
+		return nil, err
+	}
 	now := b.now()
 	var free *Task
 	for i := range tasks {
 		t := &tasks[i]
+		t.Children = stats[t.ID]
+		if t.Children != nil && t.Children.Open > 0 {
+			continue // waits for its subtasks
+		}
 		if t.heldBy(actor, role, now) {
 			return t, nil
 		}
@@ -304,8 +370,11 @@ func (b *Board) Take(id string, actor Actor, role Role, hold time.Duration) (*Ta
 	if hold <= 0 {
 		hold = DefaultClaim
 	}
-	return b.mutate(id, actor, "take", func(_ *sql.Tx, t *Task, e *Event) error {
+	return b.mutate(id, actor, "take", func(tx *sql.Tx, t *Task, e *Event) error {
 		now := b.now()
+		if err := b.noOpenChildren(tx, t, "take it"); err != nil {
+			return err
+		}
 		switch {
 		case role == RoleDev && (t.Status == Ready || t.Status == Developing):
 			t.Status = Developing
@@ -391,9 +460,12 @@ func (b *Board) Done(id string, actor Actor, summary string, commits []string, b
 
 // Pass records a successful agent verification.
 func (b *Board) Pass(id string, actor Actor, note string, brief *Brief) (*Task, error) {
-	return b.mutate(id, actor, "pass", func(_ *sql.Tx, t *Task, e *Event) error {
+	return b.mutate(id, actor, "pass", func(tx *sql.Tx, t *Task, e *Event) error {
 		if t.Status != Verifying {
 			return errf(ErrState, "task %s is %s, not verifying", id, t.Status)
+		}
+		if err := b.noOpenChildren(tx, t, "verify it"); err != nil {
+			return err
 		}
 		if err := b.holding(t, actor, RoleVerify); err != nil {
 			return err
@@ -591,6 +663,12 @@ func (b *Board) Decide(id string, actor Actor, choice, reason string, persist bo
 			if err := putTask(tx, b.project, t); err != nil {
 				return err
 			}
+			if t.Status == Cancelled && t.Parent != "" {
+				if err := addEvent(tx, b.project, e); err != nil {
+					return err
+				}
+				return b.rollUp(tx, t.Parent)
+			}
 		}
 		return addEvent(tx, b.project, e)
 	})
@@ -622,9 +700,12 @@ func (b *Board) HumanReview(reviews []Review, actor Actor) ([]ReviewResult, erro
 		var t *Task
 		var err error
 		if r.Pass {
-			t, err = b.mutate(r.Task, actor, "verified", func(_ *sql.Tx, t *Task, e *Event) error {
+			t, err = b.mutate(r.Task, actor, "verified", func(tx *sql.Tx, t *Task, e *Event) error {
 				if t.Status != HumanVerify {
 					return errf(ErrState, "task %s is %s, not waiting for human verification", t.ID, t.Status)
+				}
+				if err := b.noOpenChildren(tx, t, "verify it"); err != nil {
+					return err
 				}
 				now := b.now()
 				t.Status, t.DoneAt = Done, &now
@@ -656,9 +737,11 @@ func (b *Board) HumanReview(reviews []Review, actor Actor) ([]ReviewResult, erro
 type Filter struct {
 	Status    []Status
 	Direction string
-	Text      string
-	Limit     int
-	Offset    int
+	// Parent selects the children of a task; "-" selects top-level tasks.
+	Parent string
+	Text   string
+	Limit  int
+	Offset int
 }
 
 // List returns tasks, most recently updated first, and the total matching.
@@ -685,6 +768,9 @@ func (b *Board) List(f Filter) ([]Task, int, error) {
 		if f.Direction != "" && !slices.Contains(t.Direction, f.Direction) {
 			continue
 		}
+		if f.Parent == "-" && t.Parent != "" || f.Parent != "" && f.Parent != "-" && t.Parent != f.Parent {
+			continue
+		}
 		if text != "" && !strings.Contains(strings.ToLower(t.ID+" "+t.Title+" "+t.Goal+" "+t.Summary), text) {
 			continue
 		}
@@ -698,7 +784,11 @@ func (b *Board) List(f Filter) ([]Task, int, error) {
 	if f.Limit > 0 && len(matched) > f.Limit {
 		matched = matched[:f.Limit]
 	}
-	return matched, total, nil
+	ptrs := make([]*Task, len(matched))
+	for i := range matched {
+		ptrs[i] = &matched[i]
+	}
+	return matched, total, b.fill(b.store.db, ptrs...)
 }
 
 // Decisions lists decisions with the given status ("" for all), oldest first.
