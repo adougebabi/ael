@@ -79,7 +79,7 @@ ael report --since 2026-11-24
 
 ## 升级
 
-- **Server**：换镜像版本即可。
+- **Server**：镜像 `:latest` 跟随最新正式版，`docker compose pull server && docker compose up -d` 即可；也可以固定到具体版本。
 - **客户端**：Server 推荐的版本比本地新时，命令会提示一次。运行 `ael upgrade` 会从签名的发行版下载，并用 cosign 验证发布者；旧版本保留为 `ael.previous`。离线环境用 `ael upgrade --from ael-client-*.tar.gz`。
 - **项目仓库**：通常不需要改动。
 

@@ -62,10 +62,12 @@ def publish(path, image, main=False):
         raise RuntimeError('registry index is missing a required Server platform')
     digest = image_digest(image + ':' + tag)
     reference = image + '@' + digest
-    if main:
+    # latest follows the newest stable release, so `docker compose pull` updates a
+    # Server that tracks it. Main builds and prereleases never move it.
+    if not main and '-' not in version:
         command('docker', 'buildx', 'imagetools', 'create', '--tag', image + ':latest', reference)
         if image_digest(image + ':latest') != digest:
-            raise RuntimeError('latest does not match the verified main index')
+            raise RuntimeError('latest does not match the verified release index')
     receipt = {'image': image, 'version': version, 'commit': manifest['commit'], 'build': manifest['build'],
                'tag': tag, 'digest': digest, 'reference': reference, 'platforms': ['linux/amd64', 'linux/arm64']}
     (path.parent / 'server-registry.json').write_text(json.dumps(receipt, indent=2) + '\n')
@@ -79,7 +81,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--manifest', type=Path, required=True)
     parser.add_argument('--image', required=True)
-    parser.add_argument('--main', action='store_true', help='publish the main and latest branch images')
+    parser.add_argument('--main', action='store_true', help='publish the main branch image (never latest)')
     args = parser.parse_args()
     if not re.fullmatch(r'docker\.io/[a-z0-9][a-z0-9_.-]*/[a-z0-9][a-z0-9_.-]*', args.image):
         parser.error('provide an explicit lowercase Docker Hub image repository')

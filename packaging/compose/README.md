@@ -7,7 +7,7 @@
 1. 准备 `.env`：
 
    ```sh
-   AEL_IMAGE=docker.io/<namespace>/ael-server:0.3.0     # 固定版本，或 @sha256 摘要
+   AEL_IMAGE=docker.io/<namespace>/ael-server:latest    # 跟随最新正式版；要固定就写 :0.3.1 或 @sha256 摘要
    CADDY_IMAGE=caddy:2.10.2                            # 固定版本
    AEL_SITE_HOST=ael.example.org                       # 公网域名；本机试用可填 localhost
    AEL_BIND_IP=0.0.0.0                                 # 默认只监听 127.0.0.1
@@ -31,7 +31,7 @@
 |---|---|
 | 备份（运行中即可） | `docker compose run --rm operator server backup --data /data --out /backup/$(date +%F)` |
 | 恢复 | 停服后把备份目录里的 `hub.db`、`tasks.db` 放回 `server_data` 卷 |
-| 升级 Server | 改 `AEL_IMAGE` 为新版本，`docker compose up -d`；客户端会在下次调用时提示 `ael upgrade` |
+| 升级 Server | 用 `:latest` 时：`docker compose pull server && docker compose up -d`；固定版本时先改 `AEL_IMAGE`。客户端会在下次调用时提示 `ael upgrade` |
 | 推荐客户端版本 | 默认等于 Server 版本；需要时在 `command` 里加 `--recommend-client X.Y.Z` |
 | 健康检查 | 容器内置：`/ael server health` |
 

@@ -104,6 +104,6 @@ AEL 不在机器层面证明 Agent 诚实：不扫描工作区，不做文件指
 - 每个平台一个客户端包、每个 Linux 架构一个 Server 包；
 - 记录所有产物哈希的 `manifest.json`。
 
-CI 在打 `v*` 标签时用 cosign 签名清单、发布 GitHub Release，并构建 scratch 基础镜像推送到 Docker Hub。
+CI 在打 `v*` 标签时用 cosign 签名清单、发布 GitHub Release，并构建 scratch 基础镜像推送到 Docker Hub：正式版推送 `:<版本>` 并移动 `:latest`，main 分支只推送 `:main`，预发布版不动 `:latest`。
 
 `ael upgrade` 只从内置的官方来源（或 `--source` 指定的可信来源）下载，验证签名和哈希、执行新二进制核对版本后，原子替换当前可执行文件。
