@@ -15,3 +15,6 @@ __pycache__/
 
 # The built dashboard is embedded into the binary and committed.
 !internal/webui/dist/
+
+# AEL credential for this checkout (never commit)
+ael-agent.token
