@@ -393,3 +393,17 @@ func TestDismissStale(t *testing.T) {
 	}
 	e.person("GET", base+"/knowledge/file?path=../x.md", nil, 400, nil)
 }
+
+func TestVersionEndpoint(t *testing.T) {
+	e := newEnv(t)
+	e.h.Version, e.h.RecommendedClient = "0.3.0", "0.3.1"
+	var v map[string]string
+	e.call(nil, "", "GET", "/api/version", nil, 200, &v)
+	if v["server"] != "0.3.0" || v["recommended_client"] != "0.3.1" || v["guidance"] == "" {
+		t.Fatalf("version: %+v", v)
+	}
+	resp, err := http.Get(e.srv.URL + "/healthz")
+	if err != nil || resp.Header.Get("X-AEL-Recommended-Client") != "0.3.1" {
+		t.Fatalf("header: %v %v", resp.Header, err)
+	}
+}

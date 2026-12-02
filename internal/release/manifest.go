@@ -115,8 +115,10 @@ func (manifest Manifest) Validate() error {
 		}
 		names[asset.Path], targets[target], kinds[asset.Kind] = true, true, true
 	}
-	if !kinds["client"] || !kinds["server"] || !kinds["skill"] {
-		return releaseError("RELEASE_ASSET_MISSING", "client, Server and Skill distributions are required")
+	// v3 ships clients and servers; agent rules come from the server, so a
+	// skill package is no longer required (older manifests may still list one).
+	if !kinds["client"] || !kinds["server"] {
+		return releaseError("RELEASE_ASSET_MISSING", "client and Server distributions are required")
 	}
 	return nil
 }

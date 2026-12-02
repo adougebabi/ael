@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Package independently consumable AEL clients, Server and protocol resources."""
+"""Package AEL client (per platform) and server (per Linux architecture) archives with a manifest."""
 import argparse
 import hashlib
 import json
@@ -69,27 +69,37 @@ def archive(kind, target, files, content):
     manifest['assets'].append({'kind': kind, 'platform': target, 'path': name, 'sha256': hashlib.sha256(destination.read_bytes()).hexdigest(), 'size': destination.stat().st_size})
 
 notice = (repo / 'THIRD_PARTY_NOTICES.txt', 'THIRD_PARTY_NOTICES.txt')
+client_readme = """# AEL client
+
+Install: put `ael` on your PATH, or run `./ael upgrade --from THIS_ARCHIVE` with an existing ael.
+
+In a project checkout:
+
+    ael init --server https://ael.example.org --project PROJECT
+    ael login < agent.token
+    ael context --paths src/
+
+Later upgrades: `ael upgrade` installs the client version the server recommends.
+"""
+server_readme = """# AEL server
+
+    ./ael server project add PROJECT --data /srv/ael
+    ./ael server user add NAME --data /srv/ael < password.txt
+    ./ael server start --data /srv/ael --addr 0.0.0.0:7340
+
+The dashboard is served at the same address. Put it behind HTTPS (see packaging/compose).
+Back up with `ael server backup --data /srv/ael --out NEW_DIR` while it runs.
+"""
 for target in platforms:
     binary = binaries / ('ael-' + target)
     if not binary.is_file():
-        raise SystemExit('missing built runtime ' + target)
-    archive('client', target, [(binary, 'ael'), notice], {'README.md': '# AEL client\n\nRun `./ael version`, configure a Server profile and connect the selected project. This package contains one platform executable. Communication requires the Server address and an authorized AEL token. Protocol and Skill resources are published separately.\n'})
-server_platforms = sorted({'linux-' + target.rsplit('-', 1)[1] for target in platforms})
-for target in server_platforms:
+        raise SystemExit('missing built binary ' + target)
+    archive('client', target, [(binary, 'ael'), notice], {'README.md': client_readme})
+for target in sorted({'linux-' + target.rsplit('-', 1)[1] for target in platforms}):
     binary = binaries / ('ael-' + target)
     if not binary.is_file():
-        raise SystemExit('missing Server runtime ' + target)
-    archive('server', target, [(binary, 'ael'), notice], {'README.md': '# AEL Server\n\nUse a dedicated persistent data directory. Initialize an administrator with `./ael server bootstrap --data-dir /data --username owner --password-stdin`, then run `./ael server start --data-dir /data`. Non-loopback listening requires an explicit Origin.\n'})
-resources = [(repo / 'assets/skills', 'skills'), notice]
-for name in ['step-result.json', 'assessment.json', 'plan-proposal.json']:
-    resources.append((repo / 'assets' / name, name))
-archive('skill', 'all', resources, {'README.md': '# AEL protocol resources\n\nAPI, Skill and CLI output protocols are recorded in package.json. Install the selected Skill through the authorized client setup or project asset update. Existing external Agents own actual execution.\n'})
-legacy = binaries / ('ael-' + version['version'] + '-unix.tar.gz')
-if legacy.is_file():
-    target = out / legacy.name
-    if target != legacy:
-        shutil.copyfile(legacy, target)
-    manifest['assets'].append({'kind': 'legacy', 'platform': 'all', 'path': target.name, 'sha256': hashlib.sha256(target.read_bytes()).hexdigest(), 'size': target.stat().st_size})
+        raise SystemExit('missing server binary ' + target)
+    archive('server', target, [(binary, 'ael'), notice], {'README.md': server_readme})
 temporary = out / '.manifest.json.tmp'
 temporary.write_text(json.dumps(manifest, indent=2) + '\n')
 os.replace(temporary, out / 'manifest.json')

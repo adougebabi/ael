@@ -29,6 +29,9 @@ func cmdServer(e *Env, args []string) error {
 		return errors.New("server needs: start | user add | project add | token | backup")
 	}
 	sub, args := args[0], args[1:]
+	if sub == "health" {
+		return serverHealth(e, args)
+	}
 	if (sub == "user" || sub == "project") && len(args) > 0 && args[0] == "add" {
 		args = args[1:]
 	}
@@ -41,6 +44,7 @@ func cmdServer(e *Env, args []string) error {
 	label := f.String("label", "", "token: agent name shown in task history")
 	kind := f.String("kind", hub.TokenAgent, "token: agent or human")
 	user := f.String("user", "", "token: the person issuing it (human tokens act as this person)")
+	recommend := f.String("recommend-client", "", "start: client version to recommend (default: this server's version)")
 	pos, err := f.parse(args)
 	if err != nil {
 		return err
@@ -59,6 +63,7 @@ func cmdServer(e *Env, args []string) error {
 	defer h.Close()
 	switch sub {
 	case "start":
+		h.Version, h.RecommendedClient = Version, *recommend
 		return serve(e, h, *addr)
 	case "user":
 		if len(pos) != 1 {
@@ -105,6 +110,26 @@ func cmdServer(e *Env, args []string) error {
 		return nil
 	}
 	return fmt.Errorf("unknown server subcommand %q", sub)
+}
+
+// serverHealth is the container healthcheck: exit 0 when /healthz answers.
+func serverHealth(e *Env, args []string) error {
+	f := newFlags(e, "server health")
+	url := f.String("url", "http://127.0.0.1:7340", "server base URL")
+	if _, err := f.parse(args); err != nil {
+		return err
+	}
+	c := &http.Client{Timeout: 3 * time.Second}
+	resp, err := c.Get(strings.TrimRight(*url, "/") + "/healthz")
+	if err != nil {
+		return err
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("healthz: HTTP %d", resp.StatusCode)
+	}
+	fmt.Fprintln(e.Stdout, "ok")
+	return nil
 }
 
 func readLine(r io.Reader) (string, error) {

@@ -36,6 +36,9 @@ type handler func(w http.ResponseWriter, r *http.Request, p *Principal) (any, er
 func (h *Hub) Handler(ui fs.FS) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
+	mux.HandleFunc("GET /api/version", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]string{"server": h.Version, "recommended_client": h.recommended(), "guidance": GuidanceVersion})
+	})
 	mux.HandleFunc("POST /api/login", h.login)
 	mux.Handle("POST /api/logout", h.auth(h.logout))
 	mux.Handle("GET /api/me", h.auth(func(_ http.ResponseWriter, _ *http.Request, p *Principal) (any, error) {
@@ -85,7 +88,27 @@ func (h *Hub) Handler(ui fs.FS) http.Handler {
 	if ui != nil {
 		mux.Handle("/", http.FileServerFS(ui))
 	}
-	return secureHeaders(mux)
+	return h.versionHeaders(secureHeaders(mux))
+}
+
+func (h *Hub) recommended() string {
+	if h.RecommendedClient != "" {
+		return h.RecommendedClient
+	}
+	return h.Version
+}
+
+// versionHeaders lets clients notice, on any call, that an upgrade is due.
+func (h *Hub) versionHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if h.Version != "" {
+			w.Header().Set("X-AEL-Server-Version", h.Version)
+		}
+		if v := h.recommended(); v != "" {
+			w.Header().Set("X-AEL-Recommended-Client", v)
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func secureHeaders(next http.Handler) http.Handler {

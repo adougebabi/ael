@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"golang.org/x/mod/semver"
 )
 
 // client talks to the project's server with the stored token.
@@ -19,7 +21,10 @@ type client struct {
 	project *ProjectConfig
 	token   string
 	http    *http.Client
+	notice  io.Writer // upgrade hints, printed once per process
 }
+
+var noticed bool
 
 func connect(e *Env) (*client, error) {
 	root, err := findRoot(e.Dir)
@@ -41,7 +46,7 @@ func connect(e *Env) (*client, error) {
 	if token == "" {
 		return nil, fmt.Errorf("no token for project %s on %s; run `ael login` or set AEL_TOKEN", pc.Project, pc.Server)
 	}
-	return &client{root: root, project: pc, token: token, http: newHTTP()}, nil
+	return &client{root: root, project: pc, token: token, http: newHTTP(), notice: e.Stderr}, nil
 }
 
 // apiError is the server's error body.
@@ -82,6 +87,10 @@ func (c *client) do(method, path string, body, out any) error {
 		return err
 	}
 	defer resp.Body.Close()
+	if rec := resp.Header.Get("X-AEL-Recommended-Client"); c.notice != nil && !noticed && newer(rec, Version) {
+		noticed = true
+		fmt.Fprintf(c.notice, "ael: 服务器推荐客户端 %s，当前 %s；运行 ael upgrade 升级。\n", rec, Version)
+	}
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return err
@@ -147,3 +156,11 @@ func writeCredentials(e *Env, m map[string]string) error {
 }
 
 func newHTTP() *http.Client { return &http.Client{Timeout: 2 * time.Minute} }
+
+// newer reports whether version a is a valid semantic version above b.
+func newer(a, b string) bool {
+	if a == "" || !semver.IsValid("v"+a) || !semver.IsValid("v"+b) {
+		return false
+	}
+	return semver.Compare("v"+a, "v"+b) > 0
+}

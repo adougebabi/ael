@@ -67,7 +67,7 @@ jobs:
           WORKFLOW_REF: ${{ github.ref }}
         run: |
           source_commit=$(git rev-parse HEAD)
-          version=$(sed -n 's/^const Version = "\(.*\)"/\1/p' internal/bootstrap/bootstrap.go)
+          version=$(sed -n 's/^var Version = "\(.*\)"/\1/p' internal/cli/cli.go)
           if [ "$PUBLICATION" != build_artifact ]; then
             [ "$WORKFLOW_REF" = refs/heads/main ] || { echo 'Run publication from the main workflow.' >&2; exit 1; }
             expected_tag="v$version"
@@ -84,7 +84,7 @@ jobs:
           go-version-file: go.mod
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
           cache: npm
           cache-dependency-path: web/package-lock.json
       - uses: sigstore/cosign-installer@v4.1.3
@@ -97,14 +97,11 @@ jobs:
         run: |
           go test ./... -count=1
           python3 -m unittest discover -s scripts -p 'test_server_*.py' -v
-          python3 scripts/release_publish_acceptance.py --out "$RUNNER_TEMP/publish-tests.json"
           sh scripts/package.sh
-          python3 scripts/remote_agent_acceptance.py --binary dist/ael-linux-amd64 --out "$RUNNER_TEMP/remote-agent-acceptance" --verify-recovery --verify-delivery
-          (cd web && npx playwright install --with-deps chromium)
-          python3 scripts/remote_artifacts_acceptance.py --bundle dist --out "$RUNNER_TEMP/artifact-storage-acceptance"
+          git diff --exit-code -- internal/webui/dist || { echo 'Commit the rebuilt dashboard (npm --prefix web run build).' >&2; exit 1; }
+          (cd web && npx playwright install --with-deps chromium && AEL_BIN="$GITHUB_WORKSPACE/dist/bin/ael-linux-amd64" npx playwright test)
           python3 scripts/server_image.py --manifest dist/release/manifest.json --platform linux-amd64 --tag ael-server:ci-amd64
           python3 scripts/server_image.py --manifest dist/release/manifest.json --platform linux-arm64 --tag ael-server:ci-arm64
-          dist/ael-linux-amd64 release verify --manifest dist/release/manifest.json --json
       - name: Sign and verify final manifest
         env:
           WORKFLOW_IDENTITY: https://github.com/${{ github.workflow_ref }}

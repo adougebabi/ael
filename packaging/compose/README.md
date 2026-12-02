@@ -1,11 +1,38 @@
-# 单实例 AEL Server 部署
+# AEL Server 部署（Docker Compose）
 
-此目录提供固定 AEL 镜像、官方 Caddy 反代、持久卷、私有健康检查和 HTTPS 入口。服务端容器只挂中央数据，代理只挂其配置与 TLS 数据。
+一个 AEL Server（内嵌看板）加一个 Caddy 反向代理，Caddy 负责 HTTPS。Server 数据放在命名卷 `server_data` 里，后端端口不对外暴露。
 
-配置实际 AEL_IMAGE、CADDY_IMAGE、AEL_PUBLIC_ORIGIN、AEL_SITE_HOST。生产镜像使用已核验的固定版本或 digest，当前没有默认线上发行来源。首次管理员用 compose run --rm --no-deps -T server server bootstrap --data-dir /data --username NAME --password-stdin 初始化，再启动服务。密码从标准输入传入。
+## 首次部署
 
-默认只在 127.0.0.1 发布 HTTPS，后端不发布主机端口。代理固定 IP 与 AEL 的 trusted-proxy 对应，网络 CIDR/IP 可按真实环境调整。启动前核对 CPU、现有端口、网络、磁盘和现有代理。
+1. 准备 `.env`：
 
-localhost 使用 Caddy 内部 CA，public root.crt 可复制给客户端的显式 --ca-file。公共域名按 Caddy 标准自动 HTTPS，实际域名/入口和部署授权在真实部署时提供。模板不安装宿主根证书，也不修改 Agent 配置。
+   ```sh
+   AEL_IMAGE=docker.io/<namespace>/ael-server:0.3.0     # 固定版本，或 @sha256 摘要
+   CADDY_IMAGE=caddy:2.10.2                            # 固定版本
+   AEL_SITE_HOST=ael.example.org                       # 公网域名；本机试用可填 localhost
+   AEL_BIND_IP=0.0.0.0                                 # 默认只监听 127.0.0.1
+   AEL_HTTPS_PORT=443
+   ```
 
-容器内部 /ael server health 使用 loopback 私有探针。外部 healthz 受拒绝，项目、任务和证据仍走实际身份/项目权限。无网络 operator 服务共享数据与备份卷，供显式 backup/restore/migrate 一次性运维。维护、格式保护、权限及完整恢复流程见 docs/server-operations.md。
+   和其他服务（例如 v2 Server）同机部署时，换一个 `COMPOSE_PROJECT_NAME`、`AEL_HTTPS_PORT`，以及不重叠的 `AEL_NETWORK_CIDR`、`AEL_SERVER_IP`、`AEL_PROXY_IP`。
+
+2. 创建项目和第一个用户（运维容器不联网，只挂数据卷）：
+
+   ```sh
+   docker compose run --rm -T operator server project add demo --data /data
+   docker compose run --rm -T operator server user add lin --data /data < password.txt
+   ```
+
+3. 启动：`docker compose up -d`。浏览器打开 `https://AEL_SITE_HOST` 登录。Agent token 在看板的「设置」里发放。
+
+## 日常运维
+
+| 做什么 | 命令 |
+|---|---|
+| 备份（运行中即可） | `docker compose run --rm operator server backup --data /data --out /backup/$(date +%F)` |
+| 恢复 | 停服后把备份目录里的 `hub.db`、`tasks.db` 放回 `server_data` 卷 |
+| 升级 Server | 改 `AEL_IMAGE` 为新版本，`docker compose up -d`；客户端会在下次调用时提示 `ael upgrade` |
+| 推荐客户端版本 | 默认等于 Server 版本；需要时在 `command` 里加 `--recommend-client X.Y.Z` |
+| 健康检查 | 容器内置：`/ael server health` |
+
+客户端升级（`ael upgrade`）从签名的 GitHub Release 下载并用 cosign 验证发布者，机器上需要安装 cosign。离线环境可用 `ael upgrade --from ael-client-VERSION-PLATFORM.tar.gz`。

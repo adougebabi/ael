@@ -15,8 +15,11 @@ import (
 	"strings"
 )
 
-// Version is set at build time.
-var Version = "0.3.0-dev"
+// Version is the release version; scripts read it from this line.
+var Version = "0.3.0"
+
+// Build identifies the exact build; set with -ldflags "-X ael/internal/cli.Build=...".
+var Build = "dev"
 
 // Env is everything a command touches outside its arguments, so tests can
 // run commands in isolation.
@@ -27,6 +30,10 @@ type Env struct {
 	Stdout    io.Writer
 	Stderr    io.Writer
 	Getenv    func(string) string
+	// Executable is the binary upgrade replaces; empty means this process.
+	Executable string
+	// Probe runs a candidate binary's `version --json`; tests replace it.
+	Probe func(path string) (string, error)
 }
 
 // DefaultEnv uses the process environment.
@@ -61,7 +68,8 @@ func init() {
 		"report":  {"make a periodic direction report (person only), or list them", cmdReport},
 		"migrate": {"v2 export-tasks | plan | apply: move an AEL v2 project to v3", cmdMigrate},
 		"server":  {"start | user | project | token | backup: run and administer a server", cmdServer},
-		"version": {"print the version", func(e *Env, _ []string) error { fmt.Fprintln(e.Stdout, "ael", Version); return nil }},
+		"version": {"print the version; --check compares with the server", cmdVersion},
+		"upgrade": {"replace this ael with the version the server recommends (signed release or --from FILE)", cmdUpgrade},
 	}
 }
 

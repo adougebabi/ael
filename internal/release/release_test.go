@@ -220,3 +220,17 @@ func TestSignedReleaseSource(t *testing.T) {
 		t.Fatalf("selected draft %+v %v", result, err)
 	}
 }
+
+func TestManifestWithoutSkill(t *testing.T) {
+	m := fixtureManifest()
+	kept := m.Assets[:0]
+	for _, a := range m.Assets {
+		if a.Kind != "skill" {
+			kept = append(kept, a)
+		}
+	}
+	m.Assets = kept
+	if err := m.Validate(); err != nil {
+		t.Fatalf("v3 manifests ship clients and servers only: %v", err)
+	}
+}

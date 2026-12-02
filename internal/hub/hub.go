@@ -31,6 +31,10 @@ type Hub struct {
 	mu    sync.Mutex
 	Tasks *task.Store
 	Now   func() time.Time
+	// Version is the running server's version; RecommendedClient is the
+	// client version people and agents should run (empty: same as Version).
+	Version           string
+	RecommendedClient string
 }
 
 const schema = `
