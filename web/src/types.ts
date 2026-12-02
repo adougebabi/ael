@@ -5,12 +5,14 @@ export interface Actor { name: string; kind: "human" | "agent" }
 export interface Brief { what: string; how?: string; where?: string }
 export interface Definition {
   title: string; goal?: string; acceptance?: string[]; direction?: string[]; paths?: string[];
-  priority?: number; verify?: string; human_verify?: boolean; origin?: string; ref?: string;
+  priority?: number; verify?: string; human_verify?: boolean; origin?: string; ref?: string; parent?: string;
 }
+export interface Progress { total: number; open: number; done: number; cancelled: number }
 export interface Task {
   id: string; definition: Definition; status: Status; draft_reason?: string;
   claim?: { actor: Actor; role: string; until: string }; resume_to?: string; bounces: number;
   summary?: string; commits?: string[]; brief?: Brief; created_by: Actor; created_at: string; updated_at: string; done_at?: string;
+  children?: Progress;
 }
 export interface TaskEvent { seq: number; at: string; actor: Actor; kind: string; from?: Status; to?: Status; note?: string; commits?: string[] }
 export interface Option { key: string; title: string; detail?: string }

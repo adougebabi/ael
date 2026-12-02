@@ -1,115 +1,113 @@
+/*
+ * Base and helper classes for the v3 pages. The look comes from
+ * workbench.css (the reviewed v2 Workbench system), which is loaded after
+ * this file and owns the tokens, controls and layout. Light only, like v2.
+ */
 :root {
-  --bg: #f6f7f9; --panel: #ffffff; --line: #e3e6ea; --text: #1d2329; --muted: #66707a;
-  --accent: #2f6fde; --accent-soft: #e8f0fd; --ok: #1f8a4c; --ok-soft: #e5f5ec; --warn: #b26a00; --warn-soft: #fdf3e2;
-  --bad: #c2352f; --bad-soft: #fcebea; --add: #e6f6ea; --del: #fde9e7; --code: #f1f3f5;
-  --radius: 8px; --shadow: 0 1px 2px rgba(16, 24, 40, .06);
+  --text: var(--ink); --ok: var(--good); --ok-soft: var(--good-soft);
+  --add: #e6f6ea; --del: #fde9e7; --code: #f3f4f8;
   color-scheme: light;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #111418; --panel: #191d22; --line: #2b3138; --text: #e5e8eb; --muted: #98a2ac;
-    --accent: #6a9df0; --accent-soft: #1d2a3f; --ok: #4cc380; --ok-soft: #16291f; --warn: #e3a33f; --warn-soft: #2e2414;
-    --bad: #f07067; --bad-soft: #321b1a; --add: #15301f; --del: #3a1c1a; --code: #22272d; --shadow: none;
-    color-scheme: dark;
-  }
-}
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
-a { color: var(--accent); text-decoration: none; }
-a:hover { text-decoration: underline; }
-h1 { font-size: 20px; margin: 0 0 16px; }
-h2 { font-size: 16px; margin: 24px 0 10px; display: flex; align-items: center; gap: 8px; }
-h3 { font-size: 14px; margin: 0 0 6px; }
+button, input, select, textarea { font: inherit; color: inherit; }
+/* v2 base: controls are inline flex boxes; workbench.css sets their look. */
+button, .button { display: inline-flex; align-items: center; justify-content: center; cursor: pointer; text-align: left; }
+a { text-decoration: none; }
+a:hover { text-decoration: underline; text-underline-offset: 3px; }
+h1, h2, h3 { margin: 0; }
 code, pre, textarea.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
 
-.top { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 12px; padding: 0 16px; height: 52px; background: var(--panel); border-bottom: 1px solid var(--line); }
-.brand { font-weight: 700; letter-spacing: .5px; }
-.nav { display: flex; gap: 2px; overflow-x: auto; flex: 1; }
-.nav a { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 6px; color: var(--muted); white-space: nowrap; }
-.nav a.on { background: var(--accent-soft); color: var(--accent); }
-.nav a:hover { text-decoration: none; color: var(--text); }
-.count { min-width: 18px; padding: 0 6px; border-radius: 9px; background: var(--bad); color: #fff; font-size: 12px; line-height: 18px; text-align: center; }
-.main { max-width: 1120px; margin: 0 auto; padding: 20px 16px 60px; }
-
-.panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
-.card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 10px; box-shadow: var(--shadow); }
-.card.selected { border-color: var(--accent); }
+/* Layout helpers */
 .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .grow { flex: 1; min-width: 0; }
-.muted { color: var(--muted); }
-.small { font-size: 12px; }
-.empty { padding: 24px; text-align: center; color: var(--muted); }
-.stack > * + * { margin-top: 8px; }
+.stack > * + * { margin-top: 10px; }
+.small { font-size: 13px; }
 .pre { white-space: pre-wrap; word-break: break-word; }
+.empty { padding: 28px; text-align: center; color: var(--muted); }
+.section { margin-top: 30px; }
+.section > h2 { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
 
-button, .btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); font: inherit; cursor: pointer; }
-button:hover:not(:disabled) { border-color: var(--accent); }
-button:disabled { opacity: .5; cursor: default; }
-button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-button.danger { color: var(--bad); }
-button.link { border: 0; background: none; padding: 0; height: auto; color: var(--accent); }
-input, select, textarea { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
-input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
-textarea { width: 100%; min-height: 80px; resize: vertical; }
+/* Panels follow the Workbench card. */
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 20px; margin-bottom: 12px; }
+.card h3 { margin-bottom: 4px; }
+.card.selected { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
+.panel { background: #fbfbfe; border: 1px solid var(--line); border-radius: 10px; font-size: 14px; }
+
+/* Icons inside controls get one size, like the Workbench buttons. */
+button > svg, .button > svg { width: 16px; height: 16px; flex: none; }
+.wb-nav-item > svg, .wb-topbar svg { width: 17px; height: 17px; flex: none; }
+
+/* Controls not in the Workbench set. */
+button.link { min-height: 0; border: 0; background: none; padding: 0; color: var(--accent); font-weight: 500; }
+button.link:hover:enabled { background: none; text-decoration: underline; }
+textarea { width: 100%; min-height: 90px; resize: vertical; }
 textarea.mono { min-height: 360px; line-height: 1.5; }
-label.field { display: block; margin-bottom: 10px; }
-label.field > span { display: block; margin-bottom: 4px; color: var(--muted); font-size: 12px; }
+label.field { display: block; margin-bottom: 14px; }
+label.field > span { display: block; margin-bottom: 6px; }
 label.field input:not([type=checkbox]), label.field select { width: 100%; }
 
-.tag { display: inline-block; padding: 0 8px; border-radius: 10px; font-size: 12px; line-height: 20px; background: var(--code); color: var(--muted); white-space: nowrap; }
-.tag.ok { background: var(--ok-soft); color: var(--ok); }
-.tag.warn { background: var(--warn-soft); color: var(--warn); }
-.tag.bad { background: var(--bad-soft); color: var(--bad); }
-.tag.info { background: var(--accent-soft); color: var(--accent); }
-.alert { padding: 10px 12px; border-radius: 6px; background: var(--bad-soft); color: var(--bad); margin-bottom: 12px; }
-.note { padding: 10px 12px; border-radius: 6px; background: var(--warn-soft); color: var(--warn); margin-bottom: 12px; }
+/* Status tags map onto the Workbench tag colours. */
+.tag.ok { color: var(--good); background: var(--good-soft); }
+.tag.warn { color: var(--warn); background: var(--warn-soft); }
+.tag.bad { color: var(--bad); background: var(--bad-soft); }
+.tag.info { color: var(--accent); background: var(--accent-soft); }
+.alert { padding: 12px 16px; border-radius: 10px; background: var(--bad-soft); color: var(--bad); margin-bottom: 16px; border: 1px solid #f3d3da; }
+.note { padding: 12px 16px; border-radius: 10px; background: var(--warn-soft); color: var(--warn); margin-bottom: 16px; border: 1px solid #f2e0c5; }
 
-.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 16px; overflow-x: auto; }
-.tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--muted); }
-.tabs button.on { color: var(--accent); border-bottom-color: var(--accent); }
+/* Underlined tabs, as on the Workbench lists. */
+.tabs { display: flex; gap: 26px; border-bottom: 1px solid var(--line); margin-bottom: 22px; overflow-x: auto; scrollbar-width: none; }
+.tabs button { position: relative; min-height: 0; padding: 0 0 12px; border: 0; border-radius: 0; background: none; color: var(--muted); font-weight: 550; display: inline-flex; gap: 7px; }
+.tabs button:hover:enabled { background: none; color: var(--ink); }
+.tabs button.on { color: var(--ink); }
+.tabs button.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; border-radius: 2px; background: var(--accent); }
 
-table.list { width: 100%; border-collapse: collapse; }
-table.list td, table.list th { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
-table.list th { color: var(--muted); font-weight: 500; font-size: 12px; }
-table.list tr:hover td { background: var(--bg); }
+/* Tables keep the Workbench list head. */
+table.list { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+table.list td, table.list th { padding: 13px 16px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+table.list th { color: var(--muted); font-weight: 500; font-size: 13px; background: #fbfbfd; }
+table.list tr:last-child td { border-bottom: 0; }
+table.list tr:hover td { background: #fafbff; }
 
-.markdown { line-height: 1.75; word-break: break-word; }
-.markdown h1 { font-size: 20px; } .markdown h2 { font-size: 17px; display: block; } .markdown h3 { font-size: 15px; }
-.markdown code { background: var(--code); padding: 1px 4px; border-radius: 4px; }
-.markdown pre { background: var(--code); padding: 10px; border-radius: 6px; overflow-x: auto; }
+.markdown { line-height: 1.8; word-break: break-word; }
+.markdown h1 { font-size: 24px; margin: 6px 0 14px; } .markdown h2 { font-size: 19px; margin: 24px 0 10px; } .markdown h3 { font-size: 16px; margin: 18px 0 8px; }
+.markdown code { background: var(--code); padding: 1px 5px; border-radius: 4px; }
+.markdown pre { background: var(--code); padding: 12px 14px; border-radius: 8px; overflow-x: auto; }
 .markdown pre code { padding: 0; background: none; }
 .markdown table { border-collapse: collapse; display: block; overflow-x: auto; }
-.markdown td, .markdown th { border: 1px solid var(--line); padding: 4px 8px; }
-.markdown blockquote { margin: 0; padding-left: 12px; border-left: 3px solid var(--line); color: var(--muted); }
+.markdown td, .markdown th { border: 1px solid var(--line); padding: 5px 10px; }
+.markdown blockquote { margin: 0; padding-left: 14px; border-left: 3px solid var(--accent-line); color: var(--muted); }
 
-.diff { border: 1px solid var(--line); border-radius: 6px; overflow: auto; max-height: 60vh; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+.diff { border: 1px solid var(--line); border-radius: 10px; overflow: auto; max-height: 60vh; background: var(--panel); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
 .diff div { display: grid; grid-template-columns: 40px 40px 1fr; white-space: pre-wrap; word-break: break-word; }
 .diff span.n { color: var(--muted); text-align: right; padding-right: 6px; user-select: none; }
 .diff .add { background: var(--add); } .diff .del { background: var(--del); }
 .diff .gap { display: block; color: var(--muted); padding: 2px 8px; background: var(--code); }
 
-.split { display: grid; grid-template-columns: 300px 1fr; gap: 16px; align-items: start; }
-.split.side-right { grid-template-columns: minmax(0, 1fr) 340px; }
+/* Two columns: list + reader, or content + info rail. */
+.split { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 26px; align-items: start; }
+.split.side-right { grid-template-columns: minmax(0, 1fr) 320px; }
 .split > * { min-width: 0; }
-.side { position: sticky; top: 68px; max-height: calc(100vh - 84px); overflow: auto; padding: 8px; }
-.side a { display: block; padding: 4px 8px; border-radius: 6px; color: var(--text); }
-.side a.on { background: var(--accent-soft); color: var(--accent); }
-.side .group { margin: 10px 8px 4px; color: var(--muted); font-size: 12px; }
+.side { position: sticky; top: 80px; max-height: calc(100vh - 100px); overflow: auto; padding: 10px; }
+.side a { display: block; padding: 6px 10px; border-radius: 8px; color: var(--ink); font-size: 14px; }
+.side a:hover { background: var(--accent-soft); text-decoration: none; }
+.side a.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.side .group { margin: 14px 10px 6px; color: var(--muted); font-size: 12px; }
 
-.overlay { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, .35); display: flex; align-items: flex-start; justify-content: center; padding: 40px 16px; overflow: auto; }
-.dialog { width: 100%; max-width: 860px; background: var(--panel); border-radius: 10px; padding: 18px 20px; box-shadow: 0 10px 40px rgba(0, 0, 0, .25); }
-.dialog footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.overlay { position: fixed; inset: 0; z-index: 60; background: #242b4355; display: flex; align-items: flex-start; justify-content: center; padding: 48px 16px; overflow: auto; }
+.dialog { width: 100%; max-width: 880px; background: var(--panel); border-radius: 14px; padding: 22px 26px; box-shadow: 0 24px 64px rgba(37, 40, 73, .22); }
+.dialog footer { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
 
 .timeline { list-style: none; padding: 0; margin: 0; }
-.timeline li { padding: 6px 0 6px 14px; border-left: 2px solid var(--line); position: relative; }
-.timeline li::before { content: ""; position: absolute; left: -5px; top: 13px; width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
+.timeline li { padding: 8px 0 8px 18px; border-left: 2px solid var(--line); position: relative; }
+.timeline li::before { content: ""; position: absolute; left: -6px; top: 15px; width: 10px; height: 10px; border-radius: 50%; background: var(--panel); border: 2px solid var(--accent-line); }
 
-.login { max-width: 360px; margin: 12vh auto; }
+/* Project picker inside the Workbench project card. */
+.wb-project-switch select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.wb-project-switch { position: relative; }
 
 @media (max-width: 760px) {
   .split, .split.side-right { grid-template-columns: 1fr; }
   .side { position: static; max-height: none; }
-  .top { gap: 8px; }
-  .brand, .who { display: none; }
   table.list .wide { display: none; }
+  .tabs { gap: 18px; }
 }

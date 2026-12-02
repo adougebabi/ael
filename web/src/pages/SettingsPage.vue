@@ -28,8 +28,10 @@ async function create() {
 const origin = location.origin;
 </script>
 <template>
-  <h1>设置</h1>
-  <div v-if="error" class="alert">{{ error }}</div>
+  <header class="wb-page-header">
+    <div><h1>项目设置</h1><p class="wb-lead">接入项目、发放 token、管理项目。</p></div>
+  </header>
+  <div v-if="error" class="wb-banner error" role="alert">{{ error }}</div>
   <div class="card">
     <h3>接入项目 {{ project }}</h3>
     <pre class="markdown" style="background:var(--code);padding:10px;border-radius:6px;overflow-x:auto">ael init --server {{ origin }} --project {{ project }}

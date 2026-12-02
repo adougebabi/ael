@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted } from "vue";
+import AppIcon from "./AppIcon.vue";
 defineProps<{ title: string }>();
 const emit = defineEmits<{ close: [] }>();
 const key = (e: KeyboardEvent) => { if (e.key === "Escape") emit("close"); };
@@ -9,7 +10,7 @@ onUnmounted(() => window.removeEventListener("keydown", key));
 <template>
   <div class="overlay" @mousedown.self="emit('close')">
     <section class="dialog" role="dialog" aria-modal="true" :aria-label="title">
-      <div class="row"><h2 class="grow" style="margin:0 0 12px">{{ title }}</h2><button class="link" aria-label="关闭" @click="emit('close')">关闭</button></div>
+      <div class="row" style="margin-bottom:18px"><h2 class="grow">{{ title }}</h2><button class="icon-button" aria-label="关闭" @click="emit('close')"><AppIcon name="x" /></button></div>
       <slot />
       <footer v-if="$slots.footer"><slot name="footer" /></footer>
     </section>

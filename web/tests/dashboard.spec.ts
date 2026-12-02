@@ -43,7 +43,7 @@ test("decide and persist", async () => {
 });
 
 test("verify two tasks in one batch", async () => {
-  await expect(page.locator("#h-ver")).toContainText("2");
+  await expect(page.locator(".wb-section-header", { has: page.locator("#h-ver") })).toContainText("2");
   await expect(page.getByText("空提交表单").first()).toBeVisible();
   await page.locator("section", { has: page.locator("#h-ver") }).getByLabel("全选").check();
   await page.getByRole("button", { name: /通过所选 2/ }).click();
@@ -81,9 +81,32 @@ test("tasks list and detail", async () => {
   await expect(page.getByRole("link", { name: /登录表单错误提示/ })).toBeVisible();
   await page.getByRole("link", { name: /登录表单错误提示/ }).click();
   await expect(page.getByRole("heading", { name: /登录表单错误提示/ })).toBeVisible();
-  await expect(page.locator(".timeline")).toContainText("人工验证通过");
   await shot("3-task");
   await expect(page.getByText("abc123").first()).toBeVisible();
+  await page.getByRole("tab", { name: /执行记录/ }).click();
+  await expect(page.locator(".timeline")).toContainText("人工验证通过");
+});
+
+test("big tasks unfold into subtasks", async () => {
+  await page.getByRole("navigation", { name: "主导航" }).getByRole("link", { name: "任务" }).click();
+  await page.getByRole("tab", { name: /^未完成/ }).click();
+  const row = page.locator(".wb-task-row", { hasText: "表单体验整体改造" });
+  await expect(row).toContainText("1/2");
+  await expect(page.getByRole("link", { name: /统一错误文案/ })).toHaveCount(0);
+  await row.getByRole("button", { name: /展开/ }).click();
+  await expect(page.getByRole("link", { name: /统一错误文案/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /统一按钮禁用/ })).toBeVisible();
+  await shot("3-tasks-tree");
+
+  await row.getByRole("link", { name: /表单体验整体改造/ }).click();
+  await expect(page.locator(".wb-situation")).toContainText("等 1 个子任务完成");
+  await page.getByRole("button", { name: "新建子任务" }).first().click();
+  await page.getByRole("dialog").getByLabel("标题").fill("统一必填标记");
+  await page.getByRole("dialog").getByRole("button", { name: "保存" }).click();
+  await expect(page.locator(".wb-subtask-list")).toContainText("统一必填标记");
+  await expect(page.locator(".wb-section-header", { hasText: "子任务" })).toContainText("1/3");
+  await page.getByRole("link", { name: /统一必填标记/ }).click();
+  await expect(page.locator("a.wb-back-line")).toContainText("表单体验整体改造");
 });
 
 test("direction, report and correction", async () => {
@@ -104,7 +127,7 @@ test("direction, report and correction", async () => {
 });
 
 test("settings: a token is shown once", async () => {
-  await page.getByRole("navigation", { name: "主导航" }).getByRole("link", { name: "设置" }).click();
+  await page.getByRole("link", { name: "项目设置" }).click();
   await page.getByLabel("Agent 名字").fill("agent-new");
   await page.getByRole("button", { name: "发 Agent token" }).click();
   await expect(page.getByText(/只显示这一次/)).toBeVisible();
@@ -114,14 +137,14 @@ test("settings: a token is shown once", async () => {
 test("switching projects reloads the page", async () => {
   await page.goto("/#/tasks/T-1");
   await expect(page.getByRole("heading", { name: /登录表单错误提示/ })).toBeVisible();
-  await page.getByLabel("项目").selectOption("other");
+  await page.getByLabel("项目", { exact: true }).selectOption("other");
   await expect(page).toHaveURL(/#\/tasks$/);
   await page.goto("/#/inbox");
   const card = page.locator(".card", { hasText: "另一个项目的提案" });
   await card.getByRole("button", { name: "审阅" }).click();
   await card.getByRole("button", { name: "批准", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("P-1 已批准");
-  await page.getByLabel("项目").selectOption("demo");
+  await page.getByLabel("项目", { exact: true }).selectOption("demo");
   await expect(page.locator(".card", { hasText: "另一个项目的提案" })).toHaveCount(0);
 });
 
@@ -130,7 +153,7 @@ test("phone width has no horizontal scroll", async () => {
   for (const hash of ["#/inbox", "#/tasks", "#/knowledge", "#/direction"]) {
     await page.goto("/" + hash);
     await page.waitForLoadState("networkidle");
-    await expect(page.locator("main .card, main .panel").first()).toBeVisible();
+    await expect(page.locator("main .card, main .panel, main .wb-task-list, main .wb-empty").first()).toBeVisible();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow, hash).toBeLessThanOrEqual(0);
     await shot("5-phone-" + hash.slice(2));

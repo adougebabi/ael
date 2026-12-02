@@ -19,6 +19,7 @@ const inboxCount = ref(0);
 const error = ref("");
 const newID = ref("");
 const newName = ref("");
+const reloadKey = ref(0);
 
 async function start() {
   try {
@@ -64,47 +65,89 @@ async function createProject() {
 }
 
 const nav = [
-  ["inbox", "收件箱", "check"], ["tasks", "任务", "list"], ["knowledge", "规范与决策", "book"],
-  ["direction", "方向", "evolution"], ["settings", "设置", "settings"],
+  ["inbox", "收件箱", "workbench"], ["tasks", "任务", "list"], ["knowledge", "规范与决策", "book"], ["direction", "方向与演进", "evolution"],
 ];
+const titles: Record<string, string> = { inbox: "收件箱", tasks: "任务", knowledge: "规范与决策", direction: "方向与演进", settings: "项目设置" };
 const page = computed(() => route.value.page);
+const pageTitle = computed(() => page.value === "tasks" && route.value.id ? "任务详情" : titles[page.value] || "页面不存在");
+const current = computed(() => projects.value.find((x) => x.id === project.value));
+watch([pageTitle, current], () => { document.title = pageTitle.value + " · " + (current.value?.name || "AEL"); }, { immediate: true });
+
+const mobileMenu = ref(false);
+watch(() => route.value.page + route.value.id, () => { mobileMenu.value = false; });
+const version = ref("");
+onMounted(async () => { try { version.value = (await api.get<{ server: string }>("/api/version")).server; } catch {} });
+function focusMain() { document.getElementById("main-content")?.focus(); }
 </script>
 
 <template>
-  <div v-if="state === 'loading'" class="empty">加载中…</div>
+  <div v-if="state === 'loading'" class="wb-empty">加载中…</div>
   <Login v-else-if="state === 'login'" :error="error" @done="start" />
   <template v-else>
-    <header class="top">
-      <span class="brand">AEL</span>
-      <select v-if="projects.length" v-model="project" aria-label="项目">
-        <option v-for="x in projects" :key="x.id" :value="x.id">{{ x.name }}</option>
-      </select>
-      <nav class="nav" aria-label="主导航">
-        <a v-for="[id, label, icon] in nav" :key="id" :href="'#/' + id" :class="{ on: page === id }" :aria-current="page === id ? 'page' : undefined">
-          <AppIcon :name="icon" :size="16" />{{ label }}<span v-if="id === 'inbox' && inboxCount" class="count" :aria-label="inboxCount + ' 项待处理'">{{ inboxCount }}</span>
+    <a href="#main-content" class="wb-skip" @click.prevent="focusMain">跳到主要内容</a>
+    <button v-if="mobileMenu" class="wb-scrim open" aria-label="关闭导航" @click="mobileMenu = false"></button>
+    <aside class="wb-sidebar" :class="{ 'mobile-open': mobileMenu }" aria-label="项目导航">
+      <a class="wb-brand" href="#/inbox" aria-label="AEL 收件箱">
+        <span class="wb-brand-mark"><svg width="23" height="23" viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="m6 24 10-18 10 18M10 18h12" stroke="currentColor" stroke-width="2.8" stroke-linejoin="round"/></svg></span>
+        <span class="wb-brand-name">ael<span class="wb-brand-sub">WORKSPACE</span></span>
+      </a>
+      <div v-if="projects.length" class="wb-project">
+        <div class="wb-project-switch">
+          <span class="wb-project-symbol"><AppIcon name="terminal" /></span>
+          <span class="wb-project-text"><strong>{{ current?.name || project }}</strong><small>{{ projects.length > 1 ? "切换项目" : project }}</small></span>
+          <AppIcon v-if="projects.length > 1" name="chevron" />
+          <select v-model="project" aria-label="项目">
+            <option v-for="x in projects" :key="x.id" :value="x.id">{{ x.name }}</option>
+          </select>
+        </div>
+      </div>
+      <div class="wb-nav-title">项目空间</div>
+      <nav class="wb-nav" aria-label="主导航">
+        <a v-for="[id, label, icon] in nav" :key="id" class="wb-nav-item" :class="{ selected: page === id }" :href="'#/' + id" :aria-current="page === id ? 'page' : undefined">
+          <AppIcon :name="icon" /><span>{{ label }}</span>
+          <span v-if="id === 'inbox' && inboxCount" class="wb-nav-badge" :aria-label="inboxCount + ' 项待处理'">{{ inboxCount }} 待处理</span>
         </a>
       </nav>
-      <span class="muted small who">{{ user }}</span>
-      <button class="link" @click="logout">退出</button>
-    </header>
-    <main class="main">
-      <div v-if="!projects.length" class="card" style="max-width:420px">
-        <h2 style="margin-top:0">创建第一个项目</h2>
-        <div v-if="error" class="alert">{{ error }}</div>
-        <label class="field"><span>项目 ID（小写字母、数字、短横线，用于 ael init --project）</span><input v-model="newID" /></label>
-        <label class="field"><span>显示名称</span><input v-model="newName" /></label>
-        <button class="primary" @click="createProject">创建</button>
+      <div class="wb-sidebar-footer">
+        <a class="wb-nav-item" :class="{ selected: page === 'settings' }" href="#/settings" :aria-current="page === 'settings' ? 'page' : undefined"><AppIcon name="settings" /><span>项目设置</span></a>
+        <div class="wb-connection"><i></i>AEL Server{{ version ? " · v" + version : "" }}</div>
+        <div class="wb-owner">
+          <div class="wb-owner-button">
+            <span class="avatar">{{ user.slice(0, 1).toUpperCase() }}</span>
+            <span class="who"><strong>{{ user }}</strong><small>已登录</small></span>
+            <span class="spacer"></span>
+            <button class="icon-button" aria-label="退出" title="退出" @click="logout"><AppIcon name="logout" /></button>
+          </div>
+        </div>
       </div>
-      <div v-else :key="project">
-        <!-- A keyed element (a keyed <template> is not enough) so every page remounts and reloads when the project changes. -->
-        <InboxPage v-if="page === 'inbox'" />
-        <TaskPage v-else-if="page === 'tasks' && route.id" :id="route.id" />
-        <TasksPage v-else-if="page === 'tasks'" />
-        <KnowledgePage v-else-if="page === 'knowledge'" />
-        <DirectionPage v-else-if="page === 'direction'" />
-        <SettingsPage v-else-if="page === 'settings'" :projects="projects" @created="(x: Project) => { projects.push(x); project = x.id; }" />
-        <div v-else class="empty">没有这个页面。<a href="#/inbox">回到收件箱</a></div>
-      </div>
-    </main>
+    </aside>
+    <div class="wb-main-frame">
+      <header class="wb-topbar">
+        <button class="icon-button wb-mobile-button" aria-label="打开导航" :aria-expanded="mobileMenu" @click="mobileMenu = true"><AppIcon name="menu" /></button>
+        <div class="wb-breadcrumb"><span>{{ current?.name || "AEL" }}</span><AppIcon name="chevron-right" /><span>{{ pageTitle }}</span></div>
+        <span class="spacer"></span>
+        <button class="icon-button" aria-label="刷新" title="刷新" @click="refreshInbox(); reloadKey++"><AppIcon name="refresh" /></button>
+      </header>
+      <main id="main-content" class="wb-page" tabindex="-1">
+        <div v-if="!projects.length" class="wb-card" style="max-width:460px">
+          <h2>创建第一个项目</h2>
+          <p class="muted">项目 ID 用于 <code>ael init --project</code>。</p>
+          <div v-if="error" class="alert">{{ error }}</div>
+          <label class="field"><span>项目 ID（小写字母、数字、短横线）</span><input v-model="newID" /></label>
+          <label class="field"><span>显示名称</span><input v-model="newName" /></label>
+          <button class="primary" @click="createProject">创建</button>
+        </div>
+        <div v-else :key="project + ':' + reloadKey">
+          <!-- A keyed element (a keyed <template> is not enough) so every page remounts and reloads when the project changes. -->
+          <InboxPage v-if="page === 'inbox'" />
+          <TaskPage v-else-if="page === 'tasks' && route.id" :key="route.id" :id="route.id" />
+          <TasksPage v-else-if="page === 'tasks'" />
+          <KnowledgePage v-else-if="page === 'knowledge'" />
+          <DirectionPage v-else-if="page === 'direction'" />
+          <SettingsPage v-else-if="page === 'settings'" :projects="projects" @created="(x: Project) => { projects.push(x); project = x.id; }" />
+          <section v-else class="wb-empty"><h3>页面不存在</h3><p>这个地址没有对应的页面。</p><a class="button" href="#/inbox">回到收件箱</a></section>
+        </div>
+      </main>
+    </div>
   </template>
 </template>

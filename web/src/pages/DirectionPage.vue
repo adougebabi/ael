@@ -44,12 +44,14 @@ async function correct() {
 }
 </script>
 <template>
-  <h1>方向</h1>
+  <header class="wb-page-header">
+    <div><h1>方向与演进</h1><p class="wb-lead">大方向由人定；Agent 在方向内迭代。定期对照报告检查是否走偏，偏了就记录纠偏。</p></div>
+  </header>
   <div class="tabs" role="tablist">
     <button v-for="[id, label] in [['direction', '方向锚点'], ['reports', '周期报告']]" :key="id" role="tab" :aria-selected="tab === id" :class="{ on: tab === id }" @click="go('/direction', { tab: id })">{{ label }}</button>
   </div>
-  <div v-if="error" class="alert">{{ error }}</div>
-  <div v-if="done" class="note" style="background:var(--ok-soft);color:var(--ok)">{{ done }}</div>
+  <div v-if="error" class="wb-banner error" role="alert">{{ error }}</div>
+  <div v-if="done" class="wb-banner ok" role="status">{{ done }}</div>
 
   <template v-if="tab === 'direction'">
     <div v-if="mirror && !mirror.direction" class="card empty">项目还没有方向锚点。<button class="primary" @click="editing = true">编写方向</button></div>

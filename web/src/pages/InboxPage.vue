@@ -6,6 +6,7 @@ import { statusText, when } from "../text";
 import type { Decision, Inbox, Proposal, Task } from "../types";
 import DiffView from "../components/DiffView.vue";
 import FileEditor from "../components/FileEditor.vue";
+import AppIcon from "../components/AppIcon.vue";
 
 const refreshCount = inject<() => void>("refreshInbox", () => {});
 const inbox = ref<Inbox | null>(null);
@@ -18,6 +19,11 @@ async function load() {
 onMounted(load);
 const total = computed(() => inbox.value ? inbox.value.proposals.length + inbox.value.decisions.length + inbox.value.verify.length + inbox.value.drafts.length + inbox.value.stale.length : 0);
 function done(msg: string) { flash.value = msg; load(); }
+const summary = computed(() => {
+  const i = inbox.value;
+  if (!i) return [];
+  return ([[i.proposals.length, "规范提案"], [i.decisions.length, "待决策"], [i.verify.length, "人工验证"], [i.drafts.length, "草稿"], [i.stale.length, "未写入的改动"]] as [number, string][]).filter(([n]) => n > 0);
+});
 
 // Proposals
 const open = reactive<Record<string, { base: string; edit: string; editing: boolean; note: string; busy: boolean }>>({});
@@ -101,15 +107,21 @@ async function dismiss(x: Proposal) {
 </script>
 
 <template>
-  <h1>收件箱</h1>
-  <div v-if="error" class="alert" role="alert">{{ error }} <button class="link" @click="error = ''">知道了</button></div>
-  <div v-if="flash" class="note" role="status" style="background:var(--ok-soft);color:var(--ok)">{{ flash }}</div>
-  <div v-if="!inbox" class="empty">加载中…</div>
-  <div v-else-if="!total" class="card empty">没有等你处理的事。Agent loop 正在按方向推进；想看进展，去 <a href="#/tasks">任务</a> 或 <a href="#/direction">方向</a>。</div>
+  <header class="wb-page-header">
+    <div>
+      <h1>收件箱</h1>
+      <p v-if="inbox" class="wb-intro"><template v-if="total"><strong>{{ total }} 项</strong>等你处理<template v-for="[n, label] in summary" :key="label"><span class="wb-dot">·</span>{{ label }} {{ n }}</template></template><template v-else>都处理完了</template></p>
+    </div>
+    <div class="wb-header-actions"><a class="button ghost" href="#/tasks"><AppIcon name="list" />全部任务</a></div>
+  </header>
+  <div v-if="error" class="wb-banner error" role="alert"><span>{{ error }}</span><button class="small" @click="error = ''">知道了</button></div>
+  <div v-if="flash" class="wb-banner ok" role="status"><span>{{ flash }}</span></div>
+  <div v-if="!inbox" class="wb-empty">加载中…</div>
+  <section v-else-if="!total" class="wb-empty"><AppIcon name="check" /><h3>没有等你处理的事</h3><p>Agent loop 正在按方向推进；想看进展，去 <a href="#/tasks">任务</a> 或 <a href="#/direction">方向与演进</a>。</p></section>
   <template v-else>
 
-    <section v-if="inbox.proposals.length" aria-labelledby="h-prop">
-      <h2 id="h-prop">规范提案 <span class="tag info">{{ inbox.proposals.length }}</span></h2>
+    <section class="wb-content-section" v-if="inbox.proposals.length" aria-labelledby="h-prop">
+      <div class="wb-section-header"><h2 id="h-prop">规范提案</h2><span class="tiny-count">{{ inbox.proposals.length }}</span></div>
       <div v-for="x in inbox.proposals" :key="x.id" class="card">
         <div class="row">
           <div class="grow">
@@ -132,8 +144,8 @@ async function dismiss(x: Proposal) {
       </div>
     </section>
 
-    <section v-if="inbox.decisions.length" aria-labelledby="h-dec">
-      <h2 id="h-dec">待决策 <span class="tag info">{{ inbox.decisions.length }}</span></h2>
+    <section class="wb-content-section" v-if="inbox.decisions.length" aria-labelledby="h-dec">
+      <div class="wb-section-header"><h2 id="h-dec">待决策</h2><span class="tiny-count">{{ inbox.decisions.length }}</span></div>
       <div v-for="d in inbox.decisions" :key="d.id" class="card">
         <h3>{{ d.question }}</h3>
         <div class="muted small">{{ d.id }} · {{ d.auto ? "AEL 自动提出（任务反复退回）" : "由 " + d.asked_by.name + " 提出" }} · {{ when(d.asked_at) }}<template v-if="d.task"> · 任务 <a :href="href('/tasks/' + d.task)">{{ d.task }}</a>（决定后任务继续）</template><template v-else> · 关于项目本身</template></div>
@@ -154,8 +166,8 @@ async function dismiss(x: Proposal) {
       </div>
     </section>
 
-    <section v-if="inbox.verify.length" aria-labelledby="h-ver">
-      <h2 id="h-ver">人工验证 <span class="tag info">{{ inbox.verify.length }}</span></h2>
+    <section class="wb-content-section" v-if="inbox.verify.length" aria-labelledby="h-ver">
+      <div class="wb-section-header"><h2 id="h-ver">人工验证</h2><span class="tiny-count">{{ inbox.verify.length }}</span></div>
       <div class="row" style="margin-bottom:8px">
         <label class="row"><input type="checkbox" :checked="pickedVerify.length === inbox.verify.length" @change="pickAll(inbox.verify, ($event.target as HTMLInputElement).checked)" />全选</label>
         <input v-model="sharedNote" class="grow" placeholder="共用说明（退回时，未单独填写的项用它）" aria-label="共用说明" />
@@ -181,9 +193,9 @@ async function dismiss(x: Proposal) {
       </div>
     </section>
 
-    <section v-if="inbox.drafts.length" aria-labelledby="h-draft">
-      <h2 id="h-draft">待确认的草稿 <span class="tag info">{{ inbox.drafts.length }}</span></h2>
-      <p class="muted small" style="margin-top:-6px">Agent 提出、但对不上方向或缺少验收条件的任务。确认后进入待开发。</p>
+    <section class="wb-content-section" v-if="inbox.drafts.length" aria-labelledby="h-draft">
+      <div class="wb-section-header"><h2 id="h-draft">待确认的草稿</h2><span class="tiny-count">{{ inbox.drafts.length }}</span></div>
+      <p class="muted small" style="margin:-6px 0 12px">Agent 提出、但对不上方向或缺少验收条件的任务。确认后进入待开发。</p>
       <div class="row" style="margin-bottom:8px">
         <label class="row"><input type="checkbox" :checked="pickedDrafts.length === inbox.drafts.length" @change="pickAll(inbox.drafts, ($event.target as HTMLInputElement).checked)" />全选</label>
         <span class="grow"></span>
@@ -197,15 +209,15 @@ async function dismiss(x: Proposal) {
             <span v-for="d in t.definition.direction || []" :key="d" class="tag" style="margin-left:6px">{{ d }}</span>
             <div class="muted small">{{ t.draft_reason }} · {{ t.created_by.name }} · {{ when(t.created_at) }}</div>
           </div>
-          <a class="btn" :href="href('/tasks/' + t.id, { edit: '1' })">编辑</a>
+          <a class="button" :href="href('/tasks/' + t.id, { edit: '1' })">编辑</a>
           <button class="danger" @click="cancelDraft(t)">不做</button>
         </div>
       </div>
     </section>
 
-    <section v-if="inbox.stale.length" aria-labelledby="h-stale">
-      <h2 id="h-stale">没能写入仓库的改动 <span class="tag warn">{{ inbox.stale.length }}</span></h2>
-      <p class="muted small" style="margin-top:-6px">批准后，仓库里的文件又被改过，sync 不会覆盖。请基于新版本重新编辑。</p>
+    <section class="wb-content-section" v-if="inbox.stale.length" aria-labelledby="h-stale">
+      <div class="wb-section-header"><h2 id="h-stale">没能写入仓库的改动</h2><span class="tiny-count">{{ inbox.stale.length }}</span></div>
+      <p class="muted small" style="margin:-6px 0 12px">批准后，仓库里的文件又被改过，sync 不会覆盖。请基于新版本重新编辑。</p>
       <div v-for="x in inbox.stale" :key="x.id" class="card row">
         <div class="grow"><strong>{{ x.title }}</strong><div class="muted small">{{ x.id }} · <code>{{ x.path }}</code> · {{ x.note }}</div></div>
         <button @click="dismiss(x)">不再需要</button>
