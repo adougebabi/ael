@@ -111,3 +111,6 @@ table.list tr:hover td { background: #fafbff; }
   table.list .wide { display: none; }
   .tabs { gap: 18px; }
 }
+
+/* Deeper subtasks indent once more per level. */
+.wb-row-children .wb-row-children { padding-right: 0; padding-left: 26px; border-bottom: 0; border-top: 1px solid #eff0f5; }

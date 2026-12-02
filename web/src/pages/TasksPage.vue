@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { api, explain, p } from "../api";
 import { go, href, route } from "../router";
 import type { Definition, Mirror, Status, Task } from "../types";
 import TaskForm from "../components/TaskForm.vue";
 import AppIcon from "../components/AppIcon.vue";
-import TaskRow from "../components/TaskRow.vue";
+import TaskBranch from "../components/TaskBranch.vue";
 
 const groups: [string, Status[]][] = [
   ["未完成", ["draft", "ready", "developing", "verifying", "waiting_decision", "human_verify"]],
@@ -47,14 +47,6 @@ let t = 0;
 watch(q, () => { clearTimeout(t); t = window.setTimeout(() => { offset.value = 0; load(); loadCounts(); }, 250); });
 watch(offset, load);
 
-// Unfolded big tasks and their loaded subtasks.
-const unfolded = reactive<Record<string, Task[] | null>>({});
-async function toggle(x: Task) {
-  if (x.id in unfolded) { delete unfolded[x.id]; return; }
-  unfolded[x.id] = null;
-  try { unfolded[x.id] = (await api.get<{ items: Task[] }>(p("tasks", { parent: x.id, limit: 200 }))).items.sort((a, b) => a.created_at.localeCompare(b.created_at)); }
-  catch (e) { error.value = explain(e); delete unfolded[x.id]; }
-}
 
 async function create(def: Definition) {
   try { const x = await api.post<Task>(p("tasks"), def); creating.value = false; go("/tasks/" + x.id); } catch (e) { error.value = explain(e); }
@@ -82,15 +74,9 @@ const waiting = computed(() => counts.value[2] ?? 0);
   <div class="wb-task-list">
     <div class="wb-list-head"><span>工作事项</span><span>当前情况</span><span>负责方</span><span></span></div>
     <div v-if="error" class="alert" role="alert">{{ error }}</div>
-    <template v-for="x in items" :key="x.id">
-      <TaskRow :task="x" :expandable="!flat && !!x.children" :expanded="x.id in unfolded" :show-parent="flat" @toggle="toggle(x)" />
-      <div v-if="x.id in unfolded" class="wb-row-children" :aria-label="x.id + ' 的子任务'">
-        <div v-if="!unfolded[x.id]" class="wb-children-note">加载中…</div>
-        <TaskRow v-for="c in unfolded[x.id] || []" :key="c.id" :task="c" child />
-      </div>
-    </template>
+    <TaskBranch v-for="x in items" :key="x.id" :task="x" :depth="0" :foldable="!flat" :show-parent="flat" @error="error = $event" />
     <div v-if="!items.length && !error" class="wb-empty wb-list-empty">没有任务</div>
-    <div v-if="!flat && items.length && total < (counts[group] ?? 0)" class="wb-list-footer"><span>这里列出 {{ total }} 个顶层任务；数字 {{ counts[group] }} 含子任务，展开大任务可以看到。</span></div>
+    <div v-if="!flat && items.length && total < (counts[group] ?? 0)" class="wb-list-footer"><span>这里列出 {{ total }} 个顶层任务；数字 {{ counts[group] }} 含各层子任务，逐层展开可以看到，或切到其他页签直接列出。</span></div>
     <div v-if="total > limit" class="wb-list-footer">
       <span class="muted small">{{ offset + 1 }}–{{ Math.min(offset + limit, total) }} / {{ total }}</span>
       <span class="spacer"></span>

@@ -91,11 +91,14 @@ test("big tasks unfold into subtasks", async () => {
   await page.getByRole("navigation", { name: "主导航" }).getByRole("link", { name: "任务" }).click();
   await page.getByRole("tab", { name: /^未完成/ }).click();
   const row = page.locator(".wb-task-row", { hasText: "表单体验整体改造" });
-  await expect(row).toContainText("1/2");
+  await expect(row).toContainText("1/3");
   await expect(page.getByRole("link", { name: /统一错误文案/ })).toHaveCount(0);
   await row.getByRole("button", { name: /展开/ }).click();
   await expect(page.getByRole("link", { name: /统一错误文案/ })).toBeVisible();
   await expect(page.getByRole("link", { name: /统一按钮禁用/ })).toBeVisible();
+  // A subtask with its own subtasks unfolds too.
+  await page.locator(".wb-task-row", { hasText: "统一表单布局" }).getByRole("button", { name: /展开/ }).click();
+  await expect(page.getByRole("link", { name: /统一标签对齐/ })).toBeVisible();
   await shot("3-tasks-tree");
 
   // Narrower tabs list subtasks themselves, with their parent.
@@ -103,14 +106,14 @@ test("big tasks unfold into subtasks", async () => {
   const done = page.locator(".wb-task-row", { hasText: "统一按钮禁用" });
   await expect(done).toContainText("属于 T-5");
   await page.getByRole("tab", { name: /^未完成/ }).click();
-  await expect(page.getByRole("tab", { name: /^未完成/ })).toContainText("3");
+  await expect(page.getByRole("tab", { name: /^未完成/ })).toContainText("5");
   await row.getByRole("link", { name: /表单体验整体改造/ }).click();
-  await expect(page.locator(".wb-situation")).toContainText("等 1 个子任务完成");
+  await expect(page.locator(".wb-situation")).toContainText("等 2 个子任务完成");
   await page.getByRole("button", { name: "新建子任务" }).first().click();
   await page.getByRole("dialog").getByLabel("标题").fill("统一必填标记");
   await page.getByRole("dialog").getByRole("button", { name: "保存" }).click();
   await expect(page.locator(".wb-subtask-list")).toContainText("统一必填标记");
-  await expect(page.locator(".wb-section-header", { hasText: "子任务" })).toContainText("1/3");
+  await expect(page.locator(".wb-section-header", { hasText: "子任务" })).toContainText("1/4");
   await page.getByRole("link", { name: /统一必填标记/ }).click();
   await expect(page.locator("a.wb-back-line")).toContainText("表单体验整体改造");
 });
