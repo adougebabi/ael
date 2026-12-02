@@ -1,2 +1,14 @@
-import {defineConfig} from '@playwright/test';
-export default defineConfig({testDir:'./tests',testIgnore:'usability.spec.ts',workers:1,use:{baseURL:process.env.AEL_TEST_URL||'http://127.0.0.1:7331',viewport:{width:1680,height:1040}},outputDir:'/tmp/ael-browser-results',reporter:[['list'],['json',{outputFile:'/tmp/ael-browser-results/report.json'}]]});
+import { defineConfig } from "@playwright/test";
+
+// Runs against a real `ael server` with the embedded dashboard.
+// AEL_BIN points at a built binary (default ../ael-e2e, built by the setup).
+export default defineConfig({
+  testDir: "tests",
+  globalSetup: "./tests/setup.ts",
+  globalTeardown: "./tests/teardown.ts",
+  workers: 1,
+  fullyParallel: false,
+  timeout: 30_000,
+  use: { baseURL: "http://127.0.0.1:17350", locale: "zh-CN", trace: "retain-on-failure" },
+  reporter: [["list"]],
+});

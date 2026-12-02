@@ -3,17 +3,7 @@ services:
     image: ${AEL_IMAGE:?set the fixed AEL image reference}
     container_name: ${COMPOSE_PROJECT_NAME:-ael}-server
     restart: unless-stopped
-    command:
-      - server
-      - start
-      - --data-dir
-      - /data
-      - --addr
-      - 0.0.0.0:7332
-      - --origin
-      - ${AEL_PUBLIC_ORIGIN:?set the actual public HTTPS origin}
-      - --trusted-proxy
-      - ${AEL_PROXY_IP:-172.30.0.2}/32
+    command: [server, start, --data, /data, --addr, "0.0.0.0:7340"]
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
@@ -25,7 +15,7 @@ services:
       backend:
         ipv4_address: ${AEL_SERVER_IP:-172.30.0.3}
     healthcheck:
-      test: [CMD, /ael, server, health, --url, "http://127.0.0.1:7332", --json]
+      test: [CMD, /ael, server, health, --url, "http://127.0.0.1:7340"]
       interval: 5s
       timeout: 3s
       start_period: 5s

@@ -4,5 +4,5 @@
 }
 
 {$AEL_SITE_HOST} {
-	reverse_proxy server:7332
+	reverse_proxy server:7340
 }

@@ -1,8 +1,6 @@
 package release
 
 import (
-	"ael/internal/core"
-	"ael/internal/store"
 	"ael/packaging"
 	"bytes"
 	"context"
@@ -71,9 +69,9 @@ func (source Source) Fingerprint() (string, error) {
 		if err != nil {
 			return "", err
 		}
-		raw = append(raw, []byte("\n"+store.Hash(data))...)
+		raw = append(raw, []byte("\n"+hashBytes(data))...)
 	}
-	return store.Hash(raw), nil
+	return hashBytes(raw), nil
 }
 
 func OfficialSource() (Source, error) { return decodeSource(packaging.OfficialClientSource, "") }
@@ -91,24 +89,24 @@ func decodeSource(raw []byte, path string) (Source, error) {
 	var source Source
 	var err error
 	if len(raw) > 64<<10 {
-		return source, core.Error("RELEASE_SOURCE_INVALID", "source exceeds 64 KiB")
+		return source, releaseError("RELEASE_SOURCE_INVALID", "source exceeds 64 KiB")
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if err = decoder.Decode(&source); err != nil {
-		return source, core.Error("RELEASE_SOURCE_INVALID", "invalid source JSON")
+		return source, releaseError("RELEASE_SOURCE_INVALID", "invalid source JSON")
 	}
 	var extra any
 	if decoder.Decode(&extra) != io.EOF {
-		return source, core.Error("RELEASE_SOURCE_INVALID", "trailing source data")
+		return source, releaseError("RELEASE_SOURCE_INVALID", "trailing source data")
 	}
 	if !safeName(source.ManifestAsset) || !safeName(source.SignatureAsset) || source.ManifestAsset == source.SignatureAsset {
-		return source, core.Error("RELEASE_SOURCE_INVALID", "explicit manifest and signature asset names are required")
+		return source, releaseError("RELEASE_SOURCE_INVALID", "explicit manifest and signature asset names are required")
 	}
 	for _, allowed := range source.AllowedOrigins {
 		parsed, parseErr := url.Parse(allowed)
 		if parseErr != nil || parsed.Path != "" || parsed.RawQuery != "" || parsed.Fragment != "" || parsed.User != nil || parsed.Host == "" {
-			return source, core.Error("RELEASE_SOURCE_INVALID", "allowed_origins must contain only origins")
+			return source, releaseError("RELEASE_SOURCE_INVALID", "allowed_origins must contain only origins")
 		}
 	}
 	if err = source.allowURL(source.ReleasesURL); err != nil {
@@ -117,18 +115,18 @@ func decodeSource(raw []byte, path string) (Source, error) {
 	switch source.Trust.Type {
 	case "openssh":
 		if source.Trust.Identity == "" || source.Trust.AllowedSigners == "" {
-			return source, core.Error("RELEASE_TRUST_REQUIRED", "signer identity and allowed_signers are required")
+			return source, releaseError("RELEASE_TRUST_REQUIRED", "signer identity and allowed_signers are required")
 		}
 	case "cosign-keyless":
 		if source.Trust.Identity == "" || source.Trust.Issuer == "" {
-			return source, core.Error("RELEASE_TRUST_REQUIRED", "certificate identity and issuer are required")
+			return source, releaseError("RELEASE_TRUST_REQUIRED", "certificate identity and issuer are required")
 		}
 	case "cosign-key":
 		if source.Trust.PublicKey == "" {
-			return source, core.Error("RELEASE_TRUST_REQUIRED", "a trusted public key is required")
+			return source, releaseError("RELEASE_TRUST_REQUIRED", "a trusted public key is required")
 		}
 	default:
-		return source, core.Error("RELEASE_TRUST_REQUIRED", "select a supported signature verifier")
+		return source, releaseError("RELEASE_TRUST_REQUIRED", "select a supported signature verifier")
 	}
 	base, err := filepath.Abs(filepath.Dir(path))
 	if err != nil {
@@ -153,7 +151,7 @@ func origin(value string) string {
 func (source Source) allowURL(value string) error {
 	parsed, err := url.Parse(value)
 	if err != nil || parsed.Host == "" || parsed.User != nil || parsed.Fragment != "" {
-		return core.Error("RELEASE_SOURCE_INVALID", "invalid download URL")
+		return releaseError("RELEASE_SOURCE_INVALID", "invalid download URL")
 	}
 	host := parsed.Hostname()
 	loopback := strings.EqualFold(host, "localhost")
@@ -161,14 +159,14 @@ func (source Source) allowURL(value string) error {
 		loopback = ip.IsLoopback()
 	}
 	if parsed.Scheme != "https" && !(parsed.Scheme == "http" && loopback) {
-		return core.Error("RELEASE_SOURCE_INVALID", "HTTPS is required outside loopback")
+		return releaseError("RELEASE_SOURCE_INVALID", "HTTPS is required outside loopback")
 	}
 	allowed := origin(value) == origin(source.ReleasesURL)
 	for _, candidate := range source.AllowedOrigins {
 		allowed = allowed || origin(value) == origin(candidate)
 	}
 	if !allowed {
-		return core.Error("RELEASE_SOURCE_INVALID", "download origin is not explicitly trusted")
+		return releaseError("RELEASE_SOURCE_INVALID", "download origin is not explicitly trusted")
 	}
 	return nil
 }
@@ -176,7 +174,7 @@ func (source Source) allowURL(value string) error {
 func (source Source) client() *http.Client {
 	return &http.Client{Timeout: 60 * time.Second, CheckRedirect: func(request *http.Request, via []*http.Request) error {
 		if len(via) >= 5 {
-			return core.Error("RELEASE_SOURCE_INVALID", "too many redirects")
+			return releaseError("RELEASE_SOURCE_INVALID", "too many redirects")
 		}
 		return source.allowURL(request.URL.String())
 	}}
@@ -194,11 +192,11 @@ func (source Source) get(ctx context.Context, value string) (*http.Response, err
 	request.Header.Set("User-Agent", "AEL-release-client")
 	response, err := source.client().Do(request)
 	if err != nil {
-		return nil, core.Error("RELEASE_SOURCE_UNAVAILABLE", "cannot read the configured source")
+		return nil, releaseError("RELEASE_SOURCE_UNAVAILABLE", "cannot read the configured source")
 	}
 	if response.StatusCode != http.StatusOK {
 		response.Body.Close()
-		return nil, core.Error("RELEASE_SOURCE_UNAVAILABLE", "source returned a non-success response")
+		return nil, releaseError("RELEASE_SOURCE_UNAVAILABLE", "source returned a non-success response")
 	}
 	return response, nil
 }
@@ -214,7 +212,7 @@ func (source Source) read(ctx context.Context, value string, limit int64) ([]byt
 		return nil, err
 	}
 	if int64(len(data)) > limit {
-		return nil, core.Error("RELEASE_SOURCE_INVALID", "response exceeds its limit")
+		return nil, releaseError("RELEASE_SOURCE_INVALID", "response exceeds its limit")
 	}
 	return data, nil
 }
@@ -251,18 +249,18 @@ func (source Source) verifyPublisher(ctx context.Context, manifest, signature []
 		}
 		args = []string{"verify-blob", "--bundle", signatureFile, "--key", source.Trust.PublicKey, manifestFile}
 	default:
-		return core.Error("RELEASE_TRUST_REQUIRED", "signature policy is missing")
+		return releaseError("RELEASE_TRUST_REQUIRED", "signature policy is missing")
 	}
 	path, err := exec.LookPath(verifier)
 	if err != nil {
-		return core.Error("RELEASE_VERIFIER_MISSING", "the configured signature verifier is unavailable")
+		return releaseError("RELEASE_VERIFIER_MISSING", "the configured signature verifier is unavailable")
 	}
 	verifyContext, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	command := exec.CommandContext(verifyContext, path, args...)
 	command.Stdin = bytes.NewReader(manifest)
 	if err = command.Run(); err != nil {
-		return core.Error("RELEASE_IDENTITY_REJECTED", "manifest signature or publisher identity is invalid")
+		return releaseError("RELEASE_IDENTITY_REJECTED", "manifest signature or publisher identity is invalid")
 	}
 	return nil
 }
@@ -274,12 +272,12 @@ func releaseAsset(release RemoteRelease, name string) (RemoteAsset, error) {
 			continue
 		}
 		if selected.Name != "" {
-			return selected, core.Error("RELEASE_SOURCE_INVALID", "duplicate remote asset name")
+			return selected, releaseError("RELEASE_SOURCE_INVALID", "duplicate remote asset name")
 		}
 		selected = asset
 	}
 	if selected.Name == "" || selected.URL == "" || selected.Size <= 0 {
-		return selected, core.Error("RELEASE_ASSET_MISSING", name)
+		return selected, releaseError("RELEASE_ASSET_MISSING", name)
 	}
 	return selected, nil
 }
@@ -291,10 +289,10 @@ func (source Source) Check(ctx context.Context, kind, platform, channel string) 
 func (source Source) CheckVersion(ctx context.Context, kind, platform, channel, version string) (Selection, error) {
 	result := Selection{Status: "no_available_version", PublisherIdentity: "unverified"}
 	if version != "" && !ValidVersion(version) {
-		return result, core.Error("INVALID_RELEASE_VERSION", "use an exact semantic version")
+		return result, releaseError("INVALID_RELEASE_VERSION", "use an exact semantic version")
 	}
 	if channel != "stable" && channel != "prerelease" {
-		return result, core.Error("RELEASE_CHANNEL_INVALID", "select stable or prerelease")
+		return result, releaseError("RELEASE_CHANNEL_INVALID", "select stable or prerelease")
 	}
 	raw, err := source.read(ctx, source.ReleasesURL, 2<<20)
 	if err != nil {
@@ -302,7 +300,7 @@ func (source Source) CheckVersion(ctx context.Context, kind, platform, channel, 
 	}
 	var releases []RemoteRelease
 	if err = json.Unmarshal(raw, &releases); err != nil {
-		return result, core.Error("RELEASE_SOURCE_INVALID", "expected release catalog JSON")
+		return result, releaseError("RELEASE_SOURCE_INVALID", "expected release catalog JSON")
 	}
 	candidates := []RemoteRelease{}
 	for _, release := range releases {
@@ -339,14 +337,14 @@ func (source Source) CheckVersion(ctx context.Context, kind, platform, channel, 
 		return result, err
 	}
 	if int64(len(manifestBytes)) != manifestAsset.Size {
-		return result, core.Error("RELEASE_CHECKSUM_MISMATCH", "manifest size differs from asset metadata")
+		return result, releaseError("RELEASE_CHECKSUM_MISMATCH", "manifest size differs from asset metadata")
 	}
 	signature, err := source.read(ctx, signatureAsset.URL, 1<<20)
 	if err != nil {
 		return result, err
 	}
 	if int64(len(signature)) != signatureAsset.Size {
-		return result, core.Error("RELEASE_CHECKSUM_MISMATCH", "signature size differs from asset metadata")
+		return result, releaseError("RELEASE_CHECKSUM_MISMATCH", "signature size differs from asset metadata")
 	}
 	if err = source.verifyPublisher(ctx, manifestBytes, signature); err != nil {
 		return result, err
@@ -356,7 +354,7 @@ func (source Source) CheckVersion(ctx context.Context, kind, platform, channel, 
 		return result, err
 	}
 	if manifest.Version != strings.TrimPrefix(candidate.Tag, "v") || manifest.Publication != "released" || manifest.Dirty {
-		return result, core.Error("RELEASE_MANIFEST_INVALID", "release tag, clean source and publication state must agree")
+		return result, releaseError("RELEASE_MANIFEST_INVALID", "release tag, clean source and publication state must agree")
 	}
 	asset, err := manifest.Select(kind, platform)
 	if err != nil {
@@ -367,7 +365,7 @@ func (source Source) CheckVersion(ctx context.Context, kind, platform, channel, 
 		return result, err
 	}
 	if remoteAsset.Size != asset.Size {
-		return result, core.Error("RELEASE_CHECKSUM_MISMATCH", "asset size differs from signed manifest")
+		return result, releaseError("RELEASE_CHECKSUM_MISMATCH", "asset size differs from signed manifest")
 	}
 	if err = source.allowURL(remoteAsset.URL); err != nil {
 		return result, err
@@ -385,7 +383,7 @@ func (source Source) selectionIdentity(selection Selection) string {
 
 func (source Source) Download(ctx context.Context, selection Selection, output string) error {
 	if !selection.Available || selection.Asset == nil || selection.PublisherIdentity != "verified" || selection.authenticatedSource != source.selectionIdentity(selection) {
-		return core.Error("RELEASE_TRUST_REQUIRED", "select an authenticated release first")
+		return releaseError("RELEASE_TRUST_REQUIRED", "select an authenticated release first")
 	}
 	response, err := source.get(ctx, selection.URL)
 	if err != nil {
@@ -399,7 +397,7 @@ func (source Source) Download(ctx context.Context, selection Selection, output s
 	defer os.Remove(file.Name())
 	written, copyErr := io.Copy(file, io.LimitReader(response.Body, selection.Asset.Size+1))
 	if copyErr == nil && written != selection.Asset.Size {
-		copyErr = core.Error("RELEASE_CHECKSUM_MISMATCH", "download size differs")
+		copyErr = releaseError("RELEASE_CHECKSUM_MISMATCH", "download size differs")
 	}
 	if copyErr == nil {
 		copyErr = file.Sync()
@@ -414,7 +412,7 @@ func (source Source) Download(ctx context.Context, selection Selection, output s
 		return err
 	}
 	if err = os.Link(file.Name(), output); err != nil {
-		return core.Error("RELEASE_OUTPUT_UNAVAILABLE", "choose a new output file")
+		return releaseError("RELEASE_OUTPUT_UNAVAILABLE", "choose a new output file")
 	}
 	return nil
 }

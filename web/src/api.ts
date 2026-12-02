@@ -1,127 +1,59 @@
 import { ref } from "vue";
 
-let token = "";
-let session: Promise<void> | undefined;
-async function authenticate() {
-  if (!session)
-    session = fetch("/api/session")
-      .then(async (r) => {
-        if (!r.ok) throw new Error("SESSION_REQUIRED: 无法连接本机服务");
-        token = (await r.json()).token;
-      })
-      .finally(() => {
-        session = undefined;
-      });
-  return session;
-}
 export class ApiError extends Error {
-  constructor(
-    public code: string,
-    public detail: string,
-  ) {
-    super(detail);
-  }
-}
-export type RemoteProject = { id: string; name: string; role: string };
-export const remoteProject = ref<RemoteProject | null>(null);
-// Display name of the signed-in remote account; empty in local mode.
-export const currentUser = ref("");
-let remoteTransport: ((path: string, body?: unknown, raw?: boolean | "blob") => Promise<any>) | undefined;
-export function useRemoteTransport(project: RemoteProject | null, transport?: typeof remoteTransport) {
-  remoteProject.value = project;
-  remoteTransport = transport;
-  info.value = {};
-  infoError.value = "";
-  infoLast.value = "";
-  notices.value = "";
+  constructor(public status: number, public code: string, message: string) { super(message); }
 }
 
-export async function api(
-  path: string,
-  body?: unknown,
-  raw: boolean | "blob" = false,
-): Promise<any> {
-  if (remoteTransport) return remoteTransport(path, body, raw);
-  if (!token) await authenticate();
-  const controller = new AbortController();
-  // Read recovery has a deadline; an acknowledged write/check uses the real
-  // operation lifetime and must not be mistaken for failure after 20 seconds.
-  const timeout =
-    body === undefined
-      ? setTimeout(() => controller.abort(), 20000)
-      : undefined;
-  try {
-    const send = () =>
-      fetch(path, {
-        method: body === undefined ? "GET" : "POST",
-        signal: controller.signal,
-        headers: {
-          Authorization: `Bearer ${token}`,
-          ...(body === undefined ? {} : { "Content-Type": "application/json" }),
-        },
-        body: body === undefined ? undefined : JSON.stringify(body),
-      });
-    let r = await send();
-    if (r.status === 401) {
-      await authenticate();
-      r = await send();
-    }
-    if (!r.ok) {
-      let detail = `HTTP ${r.status}`,
-        code = String(r.status);
-      try {
-        const v = await r.json();
-        detail = v.error || detail;
-        code = v.code || code;
-      } catch {}
-      throw new ApiError(code, detail);
-    }
-    return raw === "blob" ? r.blob() : raw ? r.text() : r.json();
-  } finally {
-    if (timeout !== undefined) clearTimeout(timeout);
+let csrf = "";
+export function setCSRF(value: string) { csrf = value; }
+
+/** The project the dashboard is looking at. */
+export const project = ref("");
+
+async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (method !== "GET" && csrf) headers["X-AEL-CSRF"] = csrf;
+  const res = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), credentials: "same-origin", cache: "no-store" });
+  const text = await res.text();
+  const data = text ? JSON.parse(text) : null;
+  if (!res.ok) {
+    const e = data?.error || {};
+    throw new ApiError(res.status, e.code || "HTTP_" + res.status, e.message || res.statusText);
   }
+  return data as T;
 }
 
-export async function uploadReviewImage(taskId: string, file: File): Promise<string> {
-  if (!token) await authenticate();
-  const send = () => fetch("/api/review-image?" + params({ id: taskId }), {
-    method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": file.type || "application/octet-stream" }, body: file,
-  });
-  let response = await send();
-  if (response.status === 401) { await authenticate(); response = await send(); }
-  if (!response.ok) {
-    let code = String(response.status), detail = `HTTP ${response.status}`;
-    try { const value = await response.json(); code = value.code || code; detail = value.error || detail; } catch { /* Keep the HTTP status. */ }
-    throw new ApiError(code, detail);
+export const api = {
+  get: <T>(url: string) => call<T>("GET", url),
+  post: <T>(url: string, body: unknown = {}) => call<T>("POST", url, body),
+  put: <T>(url: string, body: unknown) => call<T>("PUT", url, body),
+  del: <T>(url: string) => call<T>("DELETE", url),
+};
+
+/** URL under the current project. */
+export function p(path: string, query?: Record<string, string | number | undefined>): string {
+  let url = "/api/projects/" + encodeURIComponent(project.value) + "/" + path;
+  if (query) {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(query)) if (v !== undefined && v !== "") q.set(k, String(v));
+    const s = q.toString();
+    if (s) url += "?" + s;
   }
-  return (await response.json()).ref;
+  return url;
 }
-export const info = ref<any>({});
-export const infoError = ref("");
-export const infoLast = ref("");
-export const notices = ref("");
-export const refreshRevision = ref(0);
-export function refreshCurrentView() {
-  refreshRevision.value++;
-  void refreshInfo();
-}
-let infoRequest = 0;
-export async function refreshInfo() {
-  const sequence = ++infoRequest;
-  try {
-    const value = await api("/api/info");
-    if (sequence !== infoRequest) return;
-    info.value = value;
-    infoError.value = "";
-    infoLast.value = new Date().toLocaleTimeString("zh-CN");
-  } catch (e) {
-    if (sequence === infoRequest) infoError.value = String(e);
-  }
-}
-export function params(data: Record<string, unknown>) {
-  return new URLSearchParams(
-    Object.entries(data)
-      .filter(([, v]) => v !== "" && v !== undefined)
-      .map(([k, v]) => [k, String(v)]),
-  ).toString();
+
+const messages: Record<string, string> = {
+  UNAUTHORIZED: "登录已失效，请重新登录",
+  FORBIDDEN: "没有权限执行这个操作",
+  CSRF: "页面已过期，请刷新",
+  WRONG_STATE: "状态已经变化，请刷新后再试",
+  NOT_FOUND: "找不到对象",
+  CLAIMED: "已被其他执行者领取",
+  INVALID_KNOWLEDGE: "文件格式不正确",
+};
+
+export function explain(e: unknown): string {
+  if (e instanceof ApiError) return (messages[e.code] ? messages[e.code] + "：" : "") + e.message;
+  return String(e);
 }

@@ -1,0 +1,60 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from "vue";
+import { api, explain, p } from "../api";
+import type { Proposal } from "../types";
+import Modal from "./Modal.vue";
+import DiffView from "./DiffView.vue";
+
+// Edits one knowledge file. A person's change is approved at once and
+// written into the repository by the next `ael sync`.
+const props = defineProps<{ path?: string; template?: string }>();
+const emit = defineEmits<{ close: []; saved: [Proposal] }>();
+const path = ref(props.path || "");
+const original = ref("");
+const exists = ref(false);
+const baseHash = ref("");
+const content = ref("");
+const title = ref("");
+const reason = ref("");
+const pending = ref<Proposal[]>([]);
+const error = ref("");
+const busy = ref(false);
+const showDiff = ref(false);
+const isNew = !props.path;
+
+onMounted(async () => {
+  if (isNew) { content.value = props.template || ""; return; }
+  try {
+    const f = await api.get<{ content: string; exists: boolean; hash: string; pending: Proposal[] }>(p("knowledge/file", { path: path.value }));
+    original.value = f.content; content.value = f.content; exists.value = f.exists; baseHash.value = f.hash; pending.value = f.pending;
+  } catch (e) { error.value = explain(e); }
+});
+const changed = computed(() => content.value !== original.value);
+async function save(del = false) {
+  error.value = "";
+  if (!title.value.trim()) { error.value = "写一句话说明这次改动"; return; }
+  busy.value = true;
+  try {
+    const prop = await api.post<Proposal>(p("proposals"), { path: path.value.trim(), content: del ? "" : content.value, delete: del, base_hash: baseHash.value, title: title.value, reason: reason.value });
+    emit("saved", prop);
+  } catch (e) { error.value = explain(e); } finally { busy.value = false; }
+}
+</script>
+<template>
+  <Modal :title="isNew ? '新建知识文件' : '编辑 ' + path" @close="emit('close')">
+    <div v-if="error" class="alert" role="alert">{{ error }}</div>
+    <div v-if="pending.length" class="note">这个文件还有 {{ pending.length }} 个未写入仓库的改动（{{ pending.map((x) => x.id).join("、") }}）；新的改动会基于仓库当前版本。</div>
+    <label v-if="isNew" class="field"><span>路径（.ael/specs/… 或 .ael/decisions/…，以 .md 结尾）</span><input v-model="path" placeholder=".ael/specs/web/forms.md" /></label>
+    <div class="row" style="margin-bottom:8px"><button v-if="!isNew" :class="{ primary: showDiff }" @click="showDiff = !showDiff">{{ showDiff ? "返回编辑" : "查看改动" }}</button><span class="muted small grow">front matter 只需写和默认值不同的字段，例如 paths、summary。</span></div>
+    <DiffView v-if="showDiff" :before="original" :after="content" />
+    <textarea v-else v-model="content" class="mono" aria-label="文件内容" spellcheck="false"></textarea>
+    <label class="field" style="margin-top:10px"><span>改动说明（必填，会出现在项目演进里）</span><input v-model="title" placeholder="例如：表单错误提示统一放在字段下方" /></label>
+    <label class="field"><span>理由（可选）</span><input v-model="reason" /></label>
+    <template #footer>
+      <button v-if="exists" class="danger" :disabled="busy" @click="save(true)">删除文件</button>
+      <span class="grow"></span>
+      <button @click="emit('close')">取消</button>
+      <button class="primary" :disabled="busy || (!isNew && !changed) || !path" @click="save()">保存，下次 sync 写入仓库</button>
+    </template>
+  </Modal>
+</template>
