@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, provide, ref, watch } from "vue";
 import { api, ApiError, explain, p, project, setCSRF } from "./api";
-import { route } from "./router";
+import { go, route } from "./router";
 import type { Inbox, Project } from "./types";
 import AppIcon from "./components/AppIcon.vue";
 import Login from "./pages/Login.vue";
@@ -43,7 +43,12 @@ async function refreshInbox() {
   } catch {}
 }
 provide("refreshInbox", refreshInbox);
-watch(project, (v) => { try { localStorage.setItem("ael-project", v); } catch {} refreshInbox(); });
+watch(project, (v, old) => {
+  try { localStorage.setItem("ael-project", v); } catch {}
+  // A task id or file path belongs to the previous project: go back to the list.
+  if (old && (route.value.id || route.value.query.size)) go("/" + route.value.page);
+  refreshInbox();
+});
 watch(() => route.value.page + route.value.id, refreshInbox);
 let timer = 0;
 onMounted(() => { start(); timer = window.setInterval(refreshInbox, 60000); });
@@ -90,7 +95,8 @@ const page = computed(() => route.value.page);
         <label class="field"><span>显示名称</span><input v-model="newName" /></label>
         <button class="primary" @click="createProject">创建</button>
       </div>
-      <template v-else :key="project">
+      <div v-else :key="project">
+        <!-- A keyed element (a keyed <template> is not enough) so every page remounts and reloads when the project changes. -->
         <InboxPage v-if="page === 'inbox'" />
         <TaskPage v-else-if="page === 'tasks' && route.id" :id="route.id" />
         <TasksPage v-else-if="page === 'tasks'" />
@@ -98,7 +104,7 @@ const page = computed(() => route.value.page);
         <DirectionPage v-else-if="page === 'direction'" />
         <SettingsPage v-else-if="page === 'settings'" :projects="projects" @created="(x: Project) => { projects.push(x); project = x.id; }" />
         <div v-else class="empty">没有这个页面。<a href="#/inbox">回到收件箱</a></div>
-      </template>
+      </div>
     </main>
   </template>
 </template>

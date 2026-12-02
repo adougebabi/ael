@@ -20,6 +20,9 @@ export default async function setup() {
   run(["server", "user", "add", "lin"], "correct horse battery\n");
   const dev = run(["server", "token", "--project", "demo", "--user", "lin", "--label", "agent-dev"]);
   const verifier = run(["server", "token", "--project", "demo", "--user", "lin", "--label", "agent-verify"]);
+  // A second project, to check that switching projects reloads every page.
+  run(["server", "project", "add", "other", "--name", "另一个项目"]);
+  const otherDev = run(["server", "token", "--project", "other", "--user", "lin", "--label", "agent-dev"]);
 
   const server = spawn(bin, ["server", "start", "--data", data, "--addr", "127.0.0.1:17350"], { stdio: "ignore", detached: true });
   server.unref();
@@ -55,4 +58,6 @@ export default async function setup() {
   await call(dev, "POST", `tasks/${t.id}/take`, { role: "dev" });
   await call(dev, "POST", "decisions", { task: t.id, question: "表单在失焦时校验还是提交时校验？", options: [{ key: "blur", title: "失焦时" }, { key: "submit", title: "提交时" }], recommendation: "blur", suggest_persist: true });
   await call(dev, "POST", "tasks", { title: "做英文版", direction: ["N1"] });
+  const other = await fetch(base + "/api/projects/other/proposals", { method: "POST", headers: { Authorization: "Bearer " + otherDev, "Content-Type": "application/json" }, body: JSON.stringify({ path: ".ael/specs/api.md", content: "# 接口\n\n错误码用大写。\n", title: "另一个项目的提案", reason: "切换项目测试" }) });
+  if (!other.ok) throw new Error("other proposal: " + await other.text());
 }

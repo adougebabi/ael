@@ -111,6 +111,20 @@ test("settings: a token is shown once", async () => {
   await expect(page.getByRole("cell", { name: "agent-new" })).toBeVisible();
 });
 
+test("switching projects reloads the page", async () => {
+  await page.goto("/#/tasks/T-1");
+  await expect(page.getByRole("heading", { name: /登录表单错误提示/ })).toBeVisible();
+  await page.getByLabel("项目").selectOption("other");
+  await expect(page).toHaveURL(/#\/tasks$/);
+  await page.goto("/#/inbox");
+  const card = page.locator(".card", { hasText: "另一个项目的提案" });
+  await card.getByRole("button", { name: "审阅" }).click();
+  await card.getByRole("button", { name: "批准", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("P-1 已批准");
+  await page.getByLabel("项目").selectOption("demo");
+  await expect(page.locator(".card", { hasText: "另一个项目的提案" })).toHaveCount(0);
+});
+
 test("phone width has no horizontal scroll", async () => {
   await page.setViewportSize({ width: 390, height: 800 });
   for (const hash of ["#/inbox", "#/tasks", "#/knowledge", "#/direction"]) {

@@ -23,8 +23,10 @@ function done(msg: string) { flash.value = msg; load(); }
 const open = reactive<Record<string, { base: string; edit: string; editing: boolean; note: string; busy: boolean }>>({});
 async function toggle(prop: Proposal) {
   if (open[prop.id]) { delete open[prop.id]; return; }
-  const r = await api.get<{ proposal: Proposal; base: string }>(p("proposals/" + prop.id));
-  open[prop.id] = { base: r.base, edit: r.proposal.content || "", editing: false, note: "", busy: false };
+  try {
+    const r = await api.get<{ proposal: Proposal; base: string }>(p("proposals/" + prop.id));
+    open[prop.id] = { base: r.base, edit: r.proposal.content || "", editing: false, note: "", busy: false };
+  } catch (e) { error.value = explain(e); }
 }
 async function review(prop: Proposal, approve: boolean) {
   const s = open[prop.id];
