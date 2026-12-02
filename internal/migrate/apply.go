@@ -17,6 +17,9 @@ type Target interface {
 	// ProposeForReview puts a knowledge file into the inbox; it must not
 	// duplicate an open proposal for the same path and title.
 	ProposeForReview(path, content, title, reason string) (id string, err error)
+	// SetParent puts a task under a larger task; setting the same parent
+	// again changes nothing.
+	SetParent(id, parent string) error
 }
 
 // Result reports what apply did.
@@ -25,8 +28,25 @@ type Result struct {
 	Proposed      []string `json:"proposed"`
 	TasksCreated  int      `json:"tasks_created"`
 	TasksExisting int      `json:"tasks_existing"`
+	TasksLinked   int      `json:"tasks_linked"`
 	Removed       []string `json:"removed"`
 	Entries       []string `json:"entries"`
+}
+
+// ParentLinks returns child → parent pairs between tasks of the same v2
+// export, for projects migrated before apply restored the hierarchy.
+func ParentLinks(tasks []V2Task) map[string]string {
+	known := map[string]bool{}
+	for _, t := range tasks {
+		known[t.ID] = true
+	}
+	out := map[string]string{}
+	for _, t := range tasks {
+		if t.Parent != "" && t.Parent != t.ID && known[t.Parent] {
+			out[t.ID] = t.Parent
+		}
+	}
+	return out
 }
 
 // Apply carries out a reviewed plan. It refuses when the digest does not
@@ -77,16 +97,27 @@ func Apply(p *Plan, digest string, t Target, writeEntry func(path string) error)
 	}
 
 	res := &Result{Written: []string{}, Proposed: []string{}, Removed: []string{}, Entries: []string{}}
+	ids := map[string]string{}
 	for _, ti := range p.Tasks {
-		_, created, err := t.ImportTask(ti.Import)
+		id, created, err := t.ImportTask(ti.Import)
 		if err != nil {
 			return res, fmt.Errorf("import %s: %w", ti.V2ID, err)
 		}
+		ids[ti.V2ID] = id
 		if created {
 			res.TasksCreated++
 		} else {
 			res.TasksExisting++
 		}
+	}
+	for _, ti := range p.Tasks {
+		if ti.V2Parent == "" || ids[ti.V2Parent] == "" {
+			continue
+		}
+		if err := t.SetParent(ids[ti.V2ID], ids[ti.V2Parent]); err != nil {
+			return res, fmt.Errorf("link %s under %s: %w", ti.V2ID, ti.V2Parent, err)
+		}
+		res.TasksLinked++
 	}
 	for _, k := range p.Knowledge {
 		if k.Action != ActPropose {

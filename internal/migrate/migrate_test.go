@@ -99,7 +99,7 @@ func TestPlan(t *testing.T) {
 	if x := st["t-exec"]; x.Status != task.Ready || !x.Import.HumanVerify || !strings.Contains(x.Import.Goal, "登录失败要提示") || !strings.Contains(x.Import.Goal, "范围：登录页") || x.Import.Ref != "v2:t-exec" {
 		t.Fatalf("executing task: %+v", x)
 	}
-	if x := st["t-def"]; x.Status != task.Draft || !strings.Contains(x.Import.Goal, "v2 父任务：t-exec") {
+	if x := st["t-def"]; x.Status != task.Draft || x.V2Parent != "t-exec" || strings.Contains(x.Import.Goal, "父任务") {
 		t.Fatalf("defining task: %+v", x)
 	}
 	if x := st["t-done"]; x.Status != task.Done || x.Import.Summary != "merged" || x.Import.DoneAt == nil {
@@ -136,7 +136,16 @@ func TestPlan(t *testing.T) {
 type fakeTarget struct {
 	tasks     map[string]task.Imported
 	proposals []string
+	parents   map[string]string
 	fail      bool
+}
+
+func (f *fakeTarget) SetParent(id, parent string) error {
+	if f.parents == nil {
+		f.parents = map[string]string{}
+	}
+	f.parents[id] = parent
+	return nil
 }
 
 func (f *fakeTarget) ImportTask(in task.Imported) (string, bool, error) {
@@ -189,6 +198,9 @@ func TestApply(t *testing.T) {
 	}
 	if res.TasksCreated != 4 || len(res.Written) != 3 || len(res.Proposed) != 1 {
 		t.Fatalf("result: %+v", res)
+	}
+	if res.TasksLinked != 1 || target.parents["v2:t-def"] != "v2:t-exec" || strings.Contains(target.tasks["v2:t-def"].Goal, "父任务") {
+		t.Fatalf("hierarchy: %+v %+v", res, target.parents)
 	}
 	base, err := kb.Load(root)
 	if err != nil || len(base.Issues) != 0 || len(base.Docs) != 3 {

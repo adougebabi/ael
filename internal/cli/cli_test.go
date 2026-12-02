@@ -347,3 +347,41 @@ func ids(docs []kb.Doc) []string {
 	}
 	return out
 }
+
+func TestMigrateLinkParents(t *testing.T) {
+	w := newWorld(t)
+	w.ok("", "init", "--server", w.serverURL, "--project", "demo")
+	b := w.h.Board("demo")
+	lin := task.Actor{Name: "lin", Kind: task.Human}
+	for _, ref := range []string{"v2:epic", "v2:part-a", "v2:part-b", "v2:alone"} {
+		status := task.Done
+		if ref == "v2:epic" || ref == "v2:part-b" {
+			status = task.Ready
+		}
+		if _, _, err := b.Import(task.Imported{Definition: task.Definition{Title: ref, Ref: ref}, Status: status}, lin); err != nil {
+			t.Fatal(err)
+		}
+	}
+	item := func(id, parent string) string {
+		return `{"task":{"definition":{"id":"` + id + `","title":"` + id + `","parent":"` + parent + `"},"status":"open"}}`
+	}
+	w.write("export.json", `{"server":"x","project":"p","items":[`+item("epic", "")+`,`+item("part-a", "epic")+`,`+item("part-b", "epic")+`,`+item("alone", "gone")+`]}`)
+	export := filepath.Join(w.repo, "export.json")
+
+	if out := w.ok("person", "migrate", "v2", "link-parents", "--tasks", export); !strings.Contains(out, "待建立 2 条") {
+		t.Fatalf("dry run: %s", out)
+	}
+	if p, _ := b.Get("T-1"); p.Children != nil {
+		t.Fatal("dry run must not change anything")
+	}
+	if _, errs, code := w.run("dev", "", "migrate", "v2", "link-parents", "--tasks", export, "--apply"); code == 0 || !strings.Contains(errs, "FORBIDDEN") {
+		t.Fatalf("agents cannot restructure: %s", errs)
+	}
+	w.ok("person", "migrate", "v2", "link-parents", "--tasks", export, "--apply")
+	if p, _ := b.Get("T-1"); p.Children == nil || p.Children.Total != 2 || p.Children.Open != 1 || p.Status != task.Ready {
+		t.Fatalf("parent: %+v", p)
+	}
+	if out := w.ok("person", "migrate", "v2", "link-parents", "--tasks", export); !strings.Contains(out, "已存在 2 条") {
+		t.Fatalf("re-run: %s", out)
+	}
+}
