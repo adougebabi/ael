@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log"
@@ -486,6 +487,17 @@ func (h *Hub) inbox(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, 
 		return nil, err
 	}
 	in.Direction = m.Direction.Notice()
+	if in.Direction != "" {
+		saved, err := h.Proposals(project, ProposalApproved)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range saved {
+			if p.Path == kb.DirectionFile {
+				in.Direction = fmt.Sprintf("方向已在看板保存（%s「%s」），在项目仓库运行 ael sync 写入并提交后生效", p.ID, p.Title)
+			}
+		}
+	}
 	return in, nil
 }
 
@@ -503,7 +515,8 @@ type SyncRequest struct {
 	} `json:"stale"`
 }
 
-// SyncResponse lists approved changes the checkout should write next.
+// SyncResponse lists approved changes the checkout should write next,
+// including changes another checkout already wrote that this one lacks.
 type SyncResponse struct {
 	Snapshot        int64      `json:"snapshot"`
 	Pending         []Proposal `json:"pending"`
@@ -521,6 +534,11 @@ func (h *Hub) sync(_ http.ResponseWriter, r *http.Request, p *Principal) (any, e
 			return nil, err
 		}
 	}
+	files, writes, err := h.catchUp(project, in.Files)
+	if err != nil {
+		return nil, err
+	}
+	in.Files = files
 	for _, s := range in.Stale {
 		if _, err := h.MarkStale(project, s.ID, s.Reason); err != nil {
 			return nil, err
@@ -534,7 +552,9 @@ func (h *Hub) sync(_ http.ResponseWriter, r *http.Request, p *Principal) (any, e
 	if err != nil {
 		return nil, err
 	}
-	return SyncResponse{Snapshot: snap.Seq, Pending: pending, GuidanceVersion: GuidanceVersion}, nil
+	// Changes another checkout already wrote come first: approved changes
+	// may build on them.
+	return SyncResponse{Snapshot: snap.Seq, Pending: append(writes, pending...), GuidanceVersion: GuidanceVersion}, nil
 }
 
 func (h *Hub) knowledge(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {

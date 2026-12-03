@@ -65,13 +65,13 @@ test("knowledge: pending change and editing", async () => {
   await expect(page.locator(".markdown")).toContainText("提交时禁用按钮");
   await page.getByRole("button", { name: "编辑" }).click();
   const box = page.getByLabel("文件内容");
-  await expect(box).toHaveValue(/提交时禁用按钮/);
+  await expect(box).toHaveValue(/错误提示紧贴字段下方/); // starts from the approved change not yet synced
   await box.fill((await box.inputValue()) + "\n必填项用星号标出。\n");
   await page.getByRole("button", { name: "查看改动" }).click();
   await expect(page.locator(".diff .add", { hasText: "必填项用星号标出" })).toBeVisible();
   await page.getByLabel(/改动说明/).fill("必填项标记");
   await page.getByRole("button", { name: /保存/ }).click();
-  await expect(page.getByText(/3 个已批准的改动等待下次/)).toBeVisible();
+  await expect(page.getByText(/2 个已批准的改动等待下次/)).toBeVisible(); // the new save replaced the earlier one
   await page.getByRole("tab", { name: "项目演进" }).click();
   await expect(page.getByText("首次同步，2 个文件")).toBeVisible();
 });
@@ -169,6 +169,30 @@ test("switching projects reloads the page", async () => {
   await card.getByRole("button", { name: "审阅" }).click();
   await card.getByRole("button", { name: "批准", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("P-1 已批准");
+
+  // A direction saved on the dashboard shows as saved before sync writes it,
+  // and editing again starts from it.
+  await page.getByRole("link", { name: "去填写方向" }).click();
+  await page.getByRole("button", { name: "编写方向" }).click();
+  let box = page.getByLabel("文件内容");
+  await expect(box).toHaveJSProperty("readOnly", false);
+  await box.fill("# 方向\n\n## 近期重点\n\n- F1 接口稳定\n");
+  await page.getByLabel(/改动说明/).fill("初始化");
+  await page.getByRole("button", { name: /保存/ }).click();
+  await expect(page.getByRole("note")).toContainText("P-2「初始化」");
+  await expect(page.locator(".markdown")).toContainText("F1 接口稳定");
+  await page.getByRole("button", { name: "编辑" }).click();
+  await expect(page.getByRole("dialog")).toContainText("P-2「初始化」");
+  box = page.getByLabel("文件内容");
+  await expect(box).toHaveValue(/F1 接口稳定/);
+  await box.fill((await box.inputValue()) + "- F2 错误码统一\n");
+  await page.getByLabel(/改动说明/).fill("补 F2");
+  await page.getByRole("button", { name: /保存/ }).click();
+  await expect(page.getByRole("note")).toContainText("P-3「补 F2」");
+  await expect(page.locator(".markdown")).toContainText("F2 错误码统一");
+  await shot("6-direction-saved");
+  await page.goto("/#/inbox");
+  await expect(page.getByRole("note")).toContainText("方向已在看板保存（P-3「补 F2」）");
   await page.getByRole("button", { name: "项目", exact: true }).click();
   await page.getByRole("option", { name: /演示项目/ }).click();
   await expect(page.locator(".card", { hasText: "另一个项目的提案" })).toHaveCount(0);

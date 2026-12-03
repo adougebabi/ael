@@ -438,3 +438,109 @@ func TestTemplateDirection(t *testing.T) {
 		t.Fatalf("filled direction: %q", in.Direction)
 	}
 }
+
+// A person saving a file again takes over the earlier approved change that
+// sync has not written yet, so sync writes one change instead of marking the
+// second stale. An agent's open proposal is left alone.
+func TestSaveAgainReplacesPending(t *testing.T) {
+	e := newEnv(t)
+	e.person("POST", "/api/projects", map[string]string{"id": "ael"}, 200, nil)
+	dev := e.token("ael", "agent-b")
+	base := "/api/projects/ael"
+	e.agent(dev, "POST", base+"/sync", SyncRequest{Files: []File{{Path: ".ael/specs/a.md", Content: "# A\n"}}}, 200, nil)
+
+	var agentP, first, second Proposal
+	e.agent(dev, "POST", base+"/proposals", map[string]any{"path": ".ael/specs/a.md", "content": "# A agent\n", "title": "agent"}, 200, &agentP)
+	e.person("POST", base+"/proposals", map[string]any{"path": ".ael/specs/a.md", "content": "# A2\n", "title": "第一次"}, 200, &first)
+	e.person("POST", base+"/proposals", map[string]any{"path": ".ael/specs/a.md", "content": "# A2\n\n补一句\n", "title": "第二次"}, 200, &second)
+
+	var approved, replaced, open []Proposal
+	e.person("GET", base+"/proposals?status=approved", nil, 200, &approved)
+	e.person("GET", base+"/proposals?status=replaced", nil, 200, &replaced)
+	e.person("GET", base+"/proposals?status=open", nil, 200, &open)
+	if len(approved) != 1 || approved[0].ID != second.ID {
+		t.Fatalf("only the latest save waits for sync: %+v", approved)
+	}
+	if len(replaced) != 1 || replaced[0].ID != first.ID || !strings.Contains(replaced[0].Note, second.ID) {
+		t.Fatalf("the first save is replaced: %+v", replaced)
+	}
+	if len(open) != 1 || open[0].ID != agentP.ID {
+		t.Fatalf("agent proposal stays open: %+v", open)
+	}
+}
+
+// Several checkouts sync one project. A change written by one is written
+// again into the others instead of being pushed back out of the mirror by
+// their older files.
+func TestLaggingCheckoutCatchesUp(t *testing.T) {
+	e := newEnv(t)
+	e.person("POST", "/api/projects", map[string]string{"id": "ael"}, 200, nil)
+	dev := e.token("ael", "agent-b")
+	base := "/api/projects/ael"
+	tmpl := "# 方向\n\n## 近期重点\n\n- F1 （当前优先做的事）\n"
+	filled := "# 方向\n\n## 近期重点\n\n- F1 接口稳定\n"
+	old := []File{{Path: kb.DirectionFile, Content: tmpl}, {Path: ".ael/specs/a.md", Content: "# A\n"}}
+	sync := func(files []File, applied ...string) SyncResponse {
+		t.Helper()
+		req := SyncRequest{Files: append([]File(nil), files...)}
+		for _, id := range applied {
+			req.Applied = append(req.Applied, struct {
+				ID string `json:"id"`
+			}{id})
+		}
+		var r SyncResponse
+		e.agent(dev, "POST", base+"/sync", req, 200, &r)
+		return r
+	}
+	mirror := func(path string) string {
+		t.Helper()
+		var f struct{ Content string }
+		e.person("GET", base+"/knowledge/file?path="+path, nil, 200, &f)
+		return f.Content
+	}
+	sync(old)
+	var dir, spec Proposal
+	e.person("POST", base+"/proposals", map[string]any{"path": kb.DirectionFile, "content": filled, "title": "初始化"}, 200, &dir)
+	e.person("POST", base+"/proposals", map[string]any{"path": ".ael/specs/b.md", "content": "# B\n", "title": "新规范"}, 200, &spec)
+
+	// Checkout 1 writes both changes.
+	if r := sync(old); len(r.Pending) != 2 {
+		t.Fatalf("pending: %+v", r.Pending)
+	}
+	now := []File{{Path: kb.DirectionFile, Content: filled}, {Path: ".ael/specs/a.md", Content: "# A\n"}, {Path: ".ael/specs/b.md", Content: "# B\n"}}
+	sync(now, dir.ID, spec.ID)
+
+	// Checkout 2 still has the old files: the mirror keeps the new ones and
+	// checkout 2 is told to write them.
+	r := sync(old)
+	if mirror(kb.DirectionFile) != filled || mirror(".ael/specs/b.md") != "# B\n" {
+		t.Fatalf("mirror went back: %q", mirror(kb.DirectionFile))
+	}
+	if len(r.Pending) != 2 || r.Pending[0].ID != dir.ID || r.Pending[0].BaseHash != kb.Hash([]byte(tmpl)) || r.Pending[1].ID != spec.ID || r.Pending[1].BaseHash != "" {
+		t.Fatalf("catch-up writes: %+v", r.Pending)
+	}
+	if r = sync(now, dir.ID, spec.ID); len(r.Pending) != 0 {
+		t.Fatalf("caught up: %+v", r.Pending)
+	}
+	var applied []Proposal
+	e.person("GET", base+"/proposals?status=applied", nil, 200, &applied)
+	if len(applied) != 2 {
+		t.Fatalf("still applied once: %+v", applied)
+	}
+
+	// A mirror an older client already pushed back is restored.
+	if _, err := e.h.Push("ael", "", old, task.Actor{Name: "old-client", Kind: task.Agent}); err != nil {
+		t.Fatal(err)
+	}
+	if r = sync(old); len(r.Pending) != 2 || mirror(kb.DirectionFile) != filled {
+		t.Fatalf("restored: %+v %q", r.Pending, mirror(kb.DirectionFile))
+	}
+
+	// A direction changed outside proposals is not overridden.
+	direct := "# 方向\n\n## 近期重点\n\n- F1 直接提交的版本\n"
+	sync([]File{{Path: kb.DirectionFile, Content: direct}, {Path: ".ael/specs/a.md", Content: "# A\n"}, {Path: ".ael/specs/b.md", Content: "# B\n"}})
+	r = sync([]File{{Path: kb.DirectionFile, Content: tmpl}, {Path: ".ael/specs/a.md", Content: "# A\n"}, {Path: ".ael/specs/b.md", Content: "# B\n"}})
+	if len(r.Pending) != 0 || mirror(kb.DirectionFile) != tmpl {
+		t.Fatalf("last sync wins outside proposals: %+v", r.Pending)
+	}
+}

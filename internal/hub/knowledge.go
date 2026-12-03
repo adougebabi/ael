@@ -208,6 +208,9 @@ const (
 	ProposalRejected = "rejected"
 	ProposalApplied  = "applied"
 	ProposalStale    = "stale" // the file changed since the proposal was made
+	// ProposalReplaced is an approved change a person's later save of the
+	// same file took over; the dashboard edits on top of pending changes.
+	ProposalReplaced = "replaced"
 )
 
 // Proposal sources.
@@ -315,6 +318,11 @@ func (h *Hub) BaseContent(p *Proposal) (string, error) {
 // approved at once unless it asks for review; an agent's change waits in
 // the inbox. Agents may not
 // change the direction anchor; they raise a decision instead.
+//
+// A person's approved change replaces earlier approved, not yet written
+// changes to the same file made against the same version: the new content
+// is the whole file, and the dashboard edits on top of those changes.
+// Otherwise sync would write the first and mark the second stale.
 func (h *Hub) Propose(project string, p Proposal, by task.Actor) (*Proposal, error) {
 	if _, err := h.project(project); err != nil {
 		return nil, err
@@ -375,12 +383,38 @@ func (h *Hub) Propose(project string, p Proposal, by task.Actor) (*Proposal, err
 			return err
 		}
 		p.ID = id
+		if p.Status == ProposalApproved {
+			if err := h.replaceApproved(tx, project, &p); err != nil {
+				return err
+			}
+		}
 		return h.putProposal(tx, project, &p)
 	})
 	if err != nil {
 		return nil, err
 	}
 	return &p, nil
+}
+
+func (h *Hub) replaceApproved(tx *sql.Tx, project string, by *Proposal) error {
+	rows, err := tx.Query("SELECT body FROM proposals WHERE project=? AND status=?", project, ProposalApproved)
+	if err != nil {
+		return err
+	}
+	earlier, err := scanProposals(rows)
+	if err != nil {
+		return err
+	}
+	for _, old := range earlier {
+		if old.Path != by.Path || old.BaseHash != by.BaseHash {
+			continue
+		}
+		old.Status, old.Note, old.Updated = ProposalReplaced, "被 "+by.ID+" 替换", by.Created
+		if err := h.putProposal(tx, project, &old); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (h *Hub) moveProposal(project, id string, from []string, fn func(p *Proposal) error) (*Proposal, error) {
@@ -439,7 +473,12 @@ func (h *Hub) Review(project, id string, approve bool, note string, content *str
 }
 
 // Applied marks an approved proposal as written to the checkout by sync.
+// A change already applied elsewhere and written again by a lagging
+// checkout keeps its first record.
 func (h *Hub) Applied(project, id, commit string) (*Proposal, error) {
+	if p, err := h.Proposal(project, id); err == nil && p.Status == ProposalApplied {
+		return p, nil
+	}
 	return h.moveProposal(project, id, []string{ProposalApproved}, func(p *Proposal) error {
 		p.Status, p.Commit = ProposalApplied, strings.TrimSpace(commit)
 		return nil
@@ -449,6 +488,9 @@ func (h *Hub) Applied(project, id, commit string) (*Proposal, error) {
 // MarkStale records that sync could not apply a proposal because the file
 // changed. A person redoes the change against the new version.
 func (h *Hub) MarkStale(project, id, reason string) (*Proposal, error) {
+	if p, err := h.Proposal(project, id); err == nil && p.Status == ProposalApplied {
+		return p, nil // another checkout has it; this one changed the file since
+	}
 	return h.moveProposal(project, id, []string{ProposalApproved}, func(p *Proposal) error {
 		p.Status, p.Note = ProposalStale, reason
 		return nil
