@@ -65,6 +65,7 @@ test("knowledge: pending change and editing", async () => {
   await expect(page.locator(".markdown")).toContainText("提交时禁用按钮");
   await page.getByRole("button", { name: "编辑" }).click();
   const box = page.getByLabel("文件内容");
+  await expect(box).toHaveValue(/提交时禁用按钮/);
   await box.fill((await box.inputValue()) + "\n必填项用星号标出。\n");
   await page.getByRole("button", { name: "查看改动" }).click();
   await expect(page.locator(".diff .add", { hasText: "必填项用星号标出" })).toBeVisible();
