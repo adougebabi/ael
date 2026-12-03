@@ -1,10 +1,14 @@
 package cli
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"ael/internal/kb"
+	"ael/internal/migrate"
 )
 
 func spec(p string, paths []string, size int) kb.Doc {
@@ -154,5 +158,41 @@ func TestSpecLintAndPropose(t *testing.T) {
 	w.okJSON("dev", &p, "spec", "propose", ".ael/specs/bad.md", "--title", "补规则", "--reason", "代码马上就有", "--force")
 	if !strings.HasPrefix(p.Reason, "代码马上就有\n\n规范检查：") || !strings.Contains(p.Reason, "[error] PATH_MISSING") {
 		t.Fatalf("findings go to the reviewer: %q", p.Reason)
+	}
+}
+
+func TestMigrateRelink(t *testing.T) {
+	w := newWorld(t)
+	w.ok("", "init", "--server", w.serverURL, "--project", "demo")
+	w.write(".ael/specs/index.md", "---\nsummary: 索引\n---\n# 索引\n\n- [A](legacy-aaaaaaaaaaaa.md)\n- [根](../../../README.md)\n")
+	w.write(".ael/specs/backend/a.md", "---\nsummary: A\n---\n# A\n\n回到 [索引](../index.md)。\n")
+	w.write("README.md", "hi\n")
+	plan := migrate.Plan{Root: w.repo, Knowledge: []migrate.KnowledgeItem{
+		{From: ".ael/knowledge/spec/legacy-index.md", Action: migrate.ActWrite, To: ".ael/specs/index.md"},
+		{From: ".ael/knowledge/spec/legacy-aaaaaaaaaaaa.md", Action: migrate.ActWrite, To: ".ael/specs/backend/a.md"},
+		{From: ".ael/knowledge/research/legacy-r.md", Action: migrate.ActSkip},
+	}}
+	raw, _ := json.Marshal(plan)
+	file := filepath.Join(t.TempDir(), "plan.json")
+	if err := os.WriteFile(file, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out := w.ok("person", "migrate", "v2", "relink", "--plan", file)
+	for _, want := range []string{".ael/specs/index.md（2 处）", "legacy-aaaaaaaaaaaa.md → backend/a.md", "../../../README.md → ../../README.md", "1 个文件、2 处链接需要改写（未提交）"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("dry run misses %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "backend/a.md（") {
+		t.Fatalf("a link already right is left alone:\n%s", out)
+	}
+	w.ok("person", "migrate", "v2", "relink", "--plan", file, "--apply")
+	w.ok("person", "sync")
+	got, _ := os.ReadFile(filepath.Join(w.repo, ".ael/specs/index.md"))
+	if !strings.Contains(string(got), "- [A](backend/a.md)\n- [根](../../README.md)") {
+		t.Fatalf("relinked file:\n%s", got)
+	}
+	if out := w.ok("person", "migrate", "v2", "relink", "--plan", file); !strings.Contains(out, "没有需要改写的链接") {
+		t.Fatalf("second run: %s", out)
 	}
 }

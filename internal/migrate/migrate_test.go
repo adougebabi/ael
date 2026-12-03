@@ -31,7 +31,7 @@ func fixture(t *testing.T) string {
 	root := t.TempDir()
 	put(t, root, ".ael/project.yaml", `{"schema":1,"mode":"active"}`)
 	put(t, root, ".ael/knowledge/spec/legacy-a.md", v2Knowledge(map[string]any{"id": "legacy-a", "title": "studio-contract.md", "kind": "spec", "status": "current", "paths": []string{"apps/core-go"}, "source": ".trellis/spec/backend/studio-contract.md#sha256=x", "critical": false, "tasks": nil, "path": "", "hash": "", "body": "", "reason": ""}, "# Studio 契约\n\n只用正式接口。"))
-	put(t, root, ".ael/knowledge/spec/legacy-b.md", v2Knowledge(map[string]any{"id": "lac-project-entry", "title": "Project entry", "kind": "spec", "status": "current", "paths": []string{"apps"}, "source": "AGENTS.md; CONTEXT.md; reviewed migration proposal", "critical": true}, "# 项目入口\n\n全局规则。"))
+	put(t, root, ".ael/knowledge/spec/legacy-b.md", v2Knowledge(map[string]any{"id": "lac-project-entry", "title": "Project entry", "kind": "spec", "status": "current", "paths": []string{"apps"}, "source": "AGENTS.md; CONTEXT.md; reviewed migration proposal", "critical": true}, "# 项目入口\n\n全局规则，见 [Studio](legacy-a.md#接口)、[调研](../research/legacy-e.md)、[入口](../../../AGENTS.md)。"))
 	put(t, root, ".ael/knowledge/spec/legacy-c.md", v2Knowledge(map[string]any{"id": "legacy-c", "title": "dup.md", "kind": "spec", "status": "conflict", "source": ".trellis/spec/backend/dup.md#sha256=y"}, "# 冲突规范"))
 	put(t, root, ".ael/knowledge/decision/legacy-d.md", v2Knowledge(map[string]any{"id": "legacy-d", "title": "0001-shared-world.md", "kind": "decision", "status": "current", "source": "docs/adr/0001-shared-world.md#sha256=z", "occurred_at": "2026-10-30T00:00:00Z"}, "# 共享世界\n\n决定。"))
 	put(t, root, ".ael/knowledge/research/legacy-e.md", v2Knowledge(map[string]any{"id": "legacy-e", "title": "notes.md", "kind": "research", "status": "historical"}, "调研"))
@@ -80,6 +80,9 @@ func TestPlan(t *testing.T) {
 	b := byFrom[".ael/knowledge/spec/legacy-b.md"]
 	if doc, _ := kb.Parse(b.To, []byte(b.Content)); b.To != ".ael/specs/lac-project-entry.md" || len(doc.Paths) != 0 {
 		t.Fatalf("critical spec applies everywhere: %+v", b)
+	}
+	if want := "见 [Studio](backend/studio-contract.md#接口)、调研、[入口](../../AGENTS.md)。"; !strings.Contains(b.Content, want) || !strings.Contains(b.Reason, "改写 3 处链接") {
+		t.Fatalf("links follow the move:\n%s\n%s", b.Content, b.Reason)
 	}
 	if c := byFrom[".ael/knowledge/spec/legacy-c.md"]; c.Action != ActPropose {
 		t.Fatalf("conflict goes to the inbox: %+v", c)
