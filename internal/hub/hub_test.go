@@ -438,3 +438,33 @@ func TestTemplateDirection(t *testing.T) {
 		t.Fatalf("filled direction: %q", in.Direction)
 	}
 }
+
+// A person saving a file again takes over the earlier approved change that
+// sync has not written yet, so sync writes one change instead of marking the
+// second stale. An agent's open proposal is left alone.
+func TestSaveAgainReplacesPending(t *testing.T) {
+	e := newEnv(t)
+	e.person("POST", "/api/projects", map[string]string{"id": "ael"}, 200, nil)
+	dev := e.token("ael", "agent-b")
+	base := "/api/projects/ael"
+	e.agent(dev, "POST", base+"/sync", SyncRequest{Files: []File{{Path: ".ael/specs/a.md", Content: "# A\n"}}}, 200, nil)
+
+	var agentP, first, second Proposal
+	e.agent(dev, "POST", base+"/proposals", map[string]any{"path": ".ael/specs/a.md", "content": "# A agent\n", "title": "agent"}, 200, &agentP)
+	e.person("POST", base+"/proposals", map[string]any{"path": ".ael/specs/a.md", "content": "# A2\n", "title": "第一次"}, 200, &first)
+	e.person("POST", base+"/proposals", map[string]any{"path": ".ael/specs/a.md", "content": "# A2\n\n补一句\n", "title": "第二次"}, 200, &second)
+
+	var approved, replaced, open []Proposal
+	e.person("GET", base+"/proposals?status=approved", nil, 200, &approved)
+	e.person("GET", base+"/proposals?status=replaced", nil, 200, &replaced)
+	e.person("GET", base+"/proposals?status=open", nil, 200, &open)
+	if len(approved) != 1 || approved[0].ID != second.ID {
+		t.Fatalf("only the latest save waits for sync: %+v", approved)
+	}
+	if len(replaced) != 1 || replaced[0].ID != first.ID || !strings.Contains(replaced[0].Note, second.ID) {
+		t.Fatalf("the first save is replaced: %+v", replaced)
+	}
+	if len(open) != 1 || open[0].ID != agentP.ID {
+		t.Fatalf("agent proposal stays open: %+v", open)
+	}
+}

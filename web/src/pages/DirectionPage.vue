@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from "vue";
 import { api, explain, p } from "../api";
 import { go, href, route } from "../router";
 import { body, statusText, when } from "../text";
-import type { Mirror, Report, Task } from "../types";
+import type { Mirror, Proposal, Report, Task } from "../types";
 import Markdown from "../components/Markdown.vue";
 import FileEditor from "../components/FileEditor.vue";
 import Modal from "../components/Modal.vue";
@@ -14,14 +14,18 @@ const tasks = ref<Task[]>([]);
 const reports = ref<Report[]>([]);
 const error = ref("");
 const editing = ref(false);
+// A direction saved on the dashboard waits for `ael sync` to reach the repository.
+const saved = ref<Proposal | null>(null);
+const showSaved = ref(true);
 const tab = computed(() => route.value.query.get("tab") || "direction");
 const reportID = computed(() => route.value.query.get("report") || "");
 const report = computed(() => reports.value.find((r) => r.id === reportID.value) || null);
 const since = ref(new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10));
 async function load() {
   try {
-    const [m, t, r] = await Promise.all([api.get<Mirror>(p("knowledge")), api.get<{ items: Task[] }>(p("tasks", { status: "ready,developing,verifying,human_verify,waiting_decision,draft", limit: 200 })), api.get<Report[]>(p("reports"))]);
+    const [m, t, r, ps] = await Promise.all([api.get<Mirror>(p("knowledge")), api.get<{ items: Task[] }>(p("tasks", { status: "ready,developing,verifying,human_verify,waiting_decision,draft", limit: 200 })), api.get<Report[]>(p("reports")), api.get<Proposal[]>(p("proposals", { status: "approved" }))]);
     mirror.value = m; tasks.value = t.items; reports.value = r;
+    saved.value = ps.filter((x) => x.path === ".ael/direction.md" && !x.delete).at(-1) || null;
   } catch (e) { error.value = explain(e); }
 }
 onMounted(load);
@@ -55,11 +59,13 @@ async function correct() {
   <div v-if="done" class="wb-banner ok" role="status">{{ done }}</div>
 
   <template v-if="tab === 'direction'">
-    <div v-if="mirror && !mirror.direction" class="card empty">项目还没有方向锚点。<button class="primary" @click="editing = true">编写方向</button></div>
-    <div v-else-if="mirror?.direction" class="split side-right">
+    <div v-if="saved" class="wb-banner warn" role="note"><span>方向已保存为 {{ saved.id }}「{{ saved.title }}」（{{ when(saved.created) }}），还没写入仓库：在项目仓库运行 <code>ael sync</code> 并提交后生效，Agent 才会按新方向工作。</span><button class="small" @click="showSaved = !showSaved">{{ showSaved ? "看仓库当前版本" : "看已保存的版本" }}</button></div>
+    <div v-if="mirror && !mirror.direction && !saved" class="card empty">项目还没有方向锚点。<button class="primary" @click="editing = true">编写方向</button></div>
+    <div v-else-if="mirror?.direction || saved" class="split side-right">
       <div class="card">
-        <div class="row"><span class="muted small grow">{{ mirror.direction.path }} · 由人编写；Agent 只能在方向内工作</span><button @click="editing = true">编辑</button></div>
-        <Markdown :src="body(mirror.direction.body)" />
+        <div class="row"><span class="muted small grow">.ael/direction.md · {{ saved && showSaved ? "已保存、等待写入仓库的版本" : "由人编写；Agent 只能在方向内工作" }}</span><button @click="editing = true">编辑</button></div>
+        <Markdown v-if="saved && showSaved" :src="body(saved.content || '')" />
+        <Markdown v-else-if="mirror?.direction" :src="body(mirror.direction.body)" />
       </div>
       <div class="stack">
         <div class="card">

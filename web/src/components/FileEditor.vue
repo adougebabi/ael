@@ -29,10 +29,16 @@ onMounted(async () => {
   if (isNew) { content.value = props.template || ""; return; }
   try {
     const f = await api.get<{ content: string; exists: boolean; hash: string; pending: Proposal[] }>(p("knowledge/file", { path: path.value }));
-    original.value = f.content; content.value = f.content; exists.value = f.exists; baseHash.value = f.hash; pending.value = f.pending;
+    // Start from the newest saved change sync has not written yet; saving
+    // again replaces it on the server.
+    const saved = f.pending.filter((x) => x.status === "approved" && !x.delete && x.base_hash === f.hash).at(-1);
+    const start = saved ? saved.content || "" : f.content;
+    original.value = start; content.value = start; exists.value = f.exists; baseHash.value = f.hash; pending.value = f.pending;
     loaded.value = true;
   } catch (e) { error.value = explain(e); }
 });
+const savedPending = computed(() => pending.value.filter((x) => x.status === "approved"));
+const openPending = computed(() => pending.value.filter((x) => x.status !== "approved"));
 const changed = computed(() => content.value !== original.value);
 async function save(del = false) {
   error.value = "";
@@ -47,7 +53,8 @@ async function save(del = false) {
 <template>
   <Modal :title="isNew ? '新建知识文件' : '编辑 ' + path" @close="emit('close')">
     <div v-if="error" class="alert" role="alert">{{ error }}</div>
-    <div v-if="pending.length" class="note">这个文件还有 {{ pending.length }} 个未写入仓库的改动（{{ pending.map((x) => x.id).join("、") }}）；新的改动会基于仓库当前版本。</div>
+    <div v-if="savedPending.length" class="note">已保存的改动 {{ savedPending.map((x) => x.id + "「" + x.title + "」").join("、") }} 还没写入仓库，在项目仓库运行 <code>ael sync</code> 后写入。下面是包含它的最新内容，再次保存会替换它。</div>
+    <div v-if="openPending.length" class="note">还有 {{ openPending.length }} 个提案（{{ openPending.map((x) => x.id).join("、") }}）在收件箱等你审阅。</div>
     <label v-if="isNew" class="field"><span>路径（.ael/specs/… 或 .ael/decisions/…，以 .md 结尾）</span><input v-model="path" placeholder=".ael/specs/web/forms.md" /></label>
     <div class="row" style="margin-bottom:8px"><button v-if="!isNew" :disabled="!loaded" :class="{ primary: showDiff }" @click="showDiff = !showDiff">{{ showDiff ? "返回编辑" : "查看改动" }}</button><span class="muted small grow">front matter 只需写和默认值不同的字段，例如 paths、summary。</span></div>
     <DiffView v-if="showDiff" :before="original" :after="content" />

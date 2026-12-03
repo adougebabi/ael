@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log"
@@ -486,6 +487,17 @@ func (h *Hub) inbox(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, 
 		return nil, err
 	}
 	in.Direction = m.Direction.Notice()
+	if in.Direction != "" {
+		saved, err := h.Proposals(project, ProposalApproved)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range saved {
+			if p.Path == kb.DirectionFile {
+				in.Direction = fmt.Sprintf("方向已在看板保存（%s「%s」），在项目仓库运行 ael sync 写入并提交后生效", p.ID, p.Title)
+			}
+		}
+	}
 	return in, nil
 }
 
