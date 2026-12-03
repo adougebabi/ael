@@ -515,7 +515,8 @@ type SyncRequest struct {
 	} `json:"stale"`
 }
 
-// SyncResponse lists approved changes the checkout should write next.
+// SyncResponse lists approved changes the checkout should write next,
+// including changes another checkout already wrote that this one lacks.
 type SyncResponse struct {
 	Snapshot        int64      `json:"snapshot"`
 	Pending         []Proposal `json:"pending"`
@@ -533,6 +534,11 @@ func (h *Hub) sync(_ http.ResponseWriter, r *http.Request, p *Principal) (any, e
 			return nil, err
 		}
 	}
+	files, writes, err := h.catchUp(project, in.Files)
+	if err != nil {
+		return nil, err
+	}
+	in.Files = files
 	for _, s := range in.Stale {
 		if _, err := h.MarkStale(project, s.ID, s.Reason); err != nil {
 			return nil, err
@@ -546,7 +552,9 @@ func (h *Hub) sync(_ http.ResponseWriter, r *http.Request, p *Principal) (any, e
 	if err != nil {
 		return nil, err
 	}
-	return SyncResponse{Snapshot: snap.Seq, Pending: pending, GuidanceVersion: GuidanceVersion}, nil
+	// Changes another checkout already wrote come first: approved changes
+	// may build on them.
+	return SyncResponse{Snapshot: snap.Seq, Pending: append(writes, pending...), GuidanceVersion: GuidanceVersion}, nil
 }
 
 func (h *Hub) knowledge(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {

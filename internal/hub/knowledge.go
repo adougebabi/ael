@@ -473,7 +473,12 @@ func (h *Hub) Review(project, id string, approve bool, note string, content *str
 }
 
 // Applied marks an approved proposal as written to the checkout by sync.
+// A change already applied elsewhere and written again by a lagging
+// checkout keeps its first record.
 func (h *Hub) Applied(project, id, commit string) (*Proposal, error) {
+	if p, err := h.Proposal(project, id); err == nil && p.Status == ProposalApplied {
+		return p, nil
+	}
 	return h.moveProposal(project, id, []string{ProposalApproved}, func(p *Proposal) error {
 		p.Status, p.Commit = ProposalApplied, strings.TrimSpace(commit)
 		return nil
@@ -483,6 +488,9 @@ func (h *Hub) Applied(project, id, commit string) (*Proposal, error) {
 // MarkStale records that sync could not apply a proposal because the file
 // changed. A person redoes the change against the new version.
 func (h *Hub) MarkStale(project, id, reason string) (*Proposal, error) {
+	if p, err := h.Proposal(project, id); err == nil && p.Status == ProposalApplied {
+		return p, nil // another checkout has it; this one changed the file since
+	}
 	return h.moveProposal(project, id, []string{ProposalApproved}, func(p *Proposal) error {
 		p.Status, p.Note = ProposalStale, reason
 		return nil
