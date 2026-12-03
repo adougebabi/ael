@@ -9,9 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
-	"unicode/utf8"
 
 	"ael/internal/hub"
 	"ael/internal/kb"
@@ -317,6 +315,8 @@ func cmdContext(e *Env, args []string) error {
 	f.Var(&paths, "paths", "repository paths the work touches (comma separated or repeated)")
 	noSync := f.Bool("no-sync", false, "do not sync first")
 	budget := f.Int("budget", 20000, "characters of spec text to include in full; the rest is listed by path")
+	only := list{}
+	f.Var(&only, "spec", "print only these specs in full, by file path or id (comma separated or repeated)")
 	if _, err := f.parse(args); err != nil {
 		return err
 	}
@@ -324,17 +324,22 @@ func cmdContext(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
+	if len(only) > 0 {
+		return printSpecs(e, c.root, only, f.json)
+	}
 	out := struct {
-		Guidance  string        `json:"guidance"`
-		Version   string        `json:"guidance_version"`
-		Direction *kb.Direction `json:"direction"`
-		Specs     []kb.Doc      `json:"specs"`
-		Listed    []kb.Doc      `json:"specs_listed"`
-		Decisions []kb.Doc      `json:"decisions"`
-		Issues    []kb.Issue    `json:"issues"`
-		Sync      *SyncResult   `json:"sync,omitempty"`
-		SyncError string        `json:"sync_error,omitempty"`
-	}{Specs: []kb.Doc{}, Listed: []kb.Doc{}, Decisions: []kb.Doc{}}
+		Guidance  string            `json:"guidance"`
+		Version   string            `json:"guidance_version"`
+		Direction *kb.Direction     `json:"direction"`
+		Specs     []kb.Doc          `json:"specs"`
+		Listed    []kb.Doc          `json:"specs_listed"` // must-read first, then the rest
+		MustRead  []string          `json:"specs_must_read"`
+		Match     map[string]string `json:"spec_match"` // spec path → why it applies
+		Decisions []kb.Doc          `json:"decisions"`
+		Issues    []kb.Issue        `json:"issues"`
+		Sync      *SyncResult       `json:"sync,omitempty"`
+		SyncError string            `json:"sync_error,omitempty"`
+	}{Specs: []kb.Doc{}, Listed: []kb.Doc{}, MustRead: []string{}, Match: map[string]string{}, Decisions: []kb.Doc{}}
 	if !*noSync {
 		if out.Sync, err = c.sync(); err != nil {
 			out.SyncError = err.Error()
@@ -358,7 +363,17 @@ func cmdContext(e *Env, args []string) error {
 			out.Decisions = append(out.Decisions, d)
 		}
 	}
-	out.Specs, out.Listed = fitSpecs(specs, paths, *budget)
+	fit := fitSpecs(specs, paths, *budget)
+	out.Specs = docsOf(fit.Full)
+	out.Listed = append(docsOf(fit.MustRead), docsOf(fit.Listed)...)
+	for _, group := range [][]rankedSpec{fit.Full, fit.MustRead, fit.Listed} {
+		for _, r := range group {
+			out.Match[r.Path] = r.reason
+		}
+	}
+	for _, r := range fit.MustRead {
+		out.MustRead = append(out.MustRead, r.Path)
+	}
 	if f.json {
 		return printJSON(e.Stdout, out)
 	}
@@ -382,17 +397,27 @@ func cmdContext(e *Env, args []string) error {
 		scope = strings.Join(paths, ", ")
 	}
 	fmt.Fprintf(w, "\n# 适用规范（%s：%d 条，全文 %d 条）\n", scope, len(out.Specs)+len(out.Listed), len(out.Specs))
-	for _, d := range out.Specs {
-		fmt.Fprintf(w, "\n## %s（%s）\n\n%s\n", d.Title, d.Path, strings.TrimSpace(stripTitle(d.Body)))
+	for _, r := range fit.Full {
+		fmt.Fprintf(w, "\n## %s（%s）\n\n命中：%s\n\n%s\n", r.Title, r.Path, r.reason, strings.TrimSpace(stripTitle(r.Body)))
 	}
-	if len(out.Listed) > 0 {
-		fmt.Fprintf(w, "\n## 其余适用规范（%d 条，篇幅原因只列出；动到相关内容前先读原文）\n\n", len(out.Listed))
-		for _, d := range out.Listed {
-			desc := d.Summary
-			if desc == "" {
-				desc = kb.Excerpt(stripTitle(d.Body), 80)
-			}
-			fmt.Fprintf(w, "- %s（%s）：%s\n", d.Title, d.Path, desc)
+	listLine := func(r rankedSpec) {
+		desc := r.Summary
+		if desc == "" {
+			desc = kb.Excerpt(stripTitle(r.Body), 80)
+		}
+		fmt.Fprintf(w, "- %s（%s）[%s]：%s\n", r.Title, r.Path, r.reason, desc)
+	}
+	if len(fit.MustRead) > 0 {
+		fmt.Fprintf(w, "\n## 开工前必读（%d 条，比上面的全文更贴近这次改动，但超出篇幅预算）\n\n", len(fit.MustRead))
+		for _, r := range fit.MustRead {
+			listLine(r)
+		}
+		fmt.Fprintf(w, "\n修改代码前先展开阅读：ael context --spec %s\n", strings.Join(out.MustRead, ","))
+	}
+	if len(fit.Listed) > 0 {
+		fmt.Fprintf(w, "\n## 其余适用规范（%d 条，篇幅原因只列出；动到相关内容前用 ael context --spec <路径> 读原文）\n\n", len(fit.Listed))
+		for _, r := range fit.Listed {
+			listLine(r)
 		}
 	}
 	if len(out.Decisions) > 0 {
@@ -435,37 +460,56 @@ func stripTitle(body string) string {
 	return body
 }
 
-// fitSpecs includes full text for the specs closest to the work first, as
-// long as they fit the budget; the others are only listed. Closeness is the
-// longest spec path that overlaps the work paths; global specs come last
-// among equals, shorter specs before longer ones.
-func fitSpecs(specs []kb.Doc, paths []string, budget int) (full, listed []kb.Doc) {
-	score := func(d kb.Doc) int {
-		best := 0
-		for _, p := range d.Paths {
-			if kb.Overlaps([]string{p}, paths) && len(p) > best {
-				best = len(p)
+// printSpecs prints the named knowledge documents in full. A name is a path
+// relative to the project root or to .ael/specs, with or without .md, or an
+// id such as spec/backend/api. It reads the checkout only: `ael context`
+// has just synced it.
+func printSpecs(e *Env, root string, names []string, asJSON bool) error {
+	base, err := kb.Load(root)
+	if err != nil {
+		return err
+	}
+	find := func(name string) (kb.Doc, bool) {
+		name = strings.TrimPrefix(filepath.ToSlash(strings.TrimSpace(name)), "./")
+		for _, d := range base.Docs {
+			for _, cand := range []string{name, name + ".md", kb.SpecsDir + "/" + name, kb.SpecsDir + "/" + name + ".md"} {
+				if d.Path == cand {
+					return d, true
+				}
+			}
+			if d.ID == name {
+				return d, true
 			}
 		}
-		return best
+		return kb.Doc{}, false
 	}
-	sort.SliceStable(specs, func(i, j int) bool {
-		si, sj := score(specs[i]), score(specs[j])
-		if si != sj {
-			return si > sj
+	docs := []kb.Doc{}
+	var missing []string
+	for _, n := range names {
+		if d, ok := find(n); ok {
+			docs = append(docs, d)
+		} else {
+			missing = append(missing, n)
 		}
-		return len(specs[i].Body) < len(specs[j].Body)
-	})
-	full, listed = []kb.Doc{}, []kb.Doc{}
-	used := 0
-	for _, d := range specs {
-		n := utf8.RuneCountInString(d.Body)
-		if used+n <= budget {
-			full = append(full, d)
-			used += n
-			continue
-		}
-		listed = append(listed, d)
 	}
-	return full, listed
+	if len(missing) > 0 {
+		for _, i := range base.Issues {
+			for _, n := range missing {
+				if strings.Contains(i.Path, strings.TrimSuffix(n, ".md")) {
+					return fmt.Errorf("%s 读不出来：%s", n, i.Error())
+				}
+			}
+		}
+		return fmt.Errorf("找不到规范：%s（用 .ael/specs 下的路径或 id）", strings.Join(missing, ", "))
+	}
+	if asJSON {
+		return printJSON(e.Stdout, map[string]any{"specs": docs})
+	}
+	for i, d := range docs {
+		if i > 0 {
+			fmt.Fprintln(e.Stdout, "\n---")
+		}
+		fmt.Fprintf(e.Stdout, "\n## %s（%s）\n\n%s\n", d.Title, d.Path, strings.TrimSpace(stripTitle(d.Body)))
+	}
+	return nil
 }

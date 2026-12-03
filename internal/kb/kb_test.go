@@ -145,6 +145,26 @@ func TestApplicable(t *testing.T) {
 	}
 }
 
+func TestOverlapsGlob(t *testing.T) {
+	for _, c := range []struct {
+		spec, work string
+		want       bool
+	}{
+		{"core/wake*", "core/wakeup.go", true},
+		{"core/wake*", "core", true},                // work on the directory sees the spec for some of its files
+		{"core/wake*", "core/wake_test/x.go", true}, // a matching directory covers what is below it
+		{"core/wake*", "core/autonomy.go", false},
+		{"core/*.go", "core/sub/x.go", false},
+		{"core/autonomy", "core/autonomy.go", false}, // plain names stay whole segments
+		{"web/*/forms", "web/src/forms/Login.vue", true},
+		{"[", "[", true}, // a malformed pattern still matches itself
+	} {
+		if got := Overlaps([]string{c.spec}, []string{c.work}); got != c.want {
+			t.Errorf("Overlaps(%q, %q) = %v", c.spec, c.work, got)
+		}
+	}
+}
+
 func TestFormatRoundTrip(t *testing.T) {
 	d, err := Parse(".ael/specs/x.md", []byte("---\ntitle: X\npaths: [a]\n---\n\n# X\n\nbody\n"))
 	if err != nil {
