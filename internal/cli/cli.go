@@ -16,7 +16,7 @@ import (
 )
 
 // Version is the release version; scripts read it from this line.
-var Version = "0.3.4"
+var Version = "0.3.5"
 
 // Build identifies the exact build; set with -ldflags "-X ael/internal/cli.Build=...".
 var Build = "dev"
