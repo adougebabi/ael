@@ -304,3 +304,33 @@ func TestImport(t *testing.T) {
 		t.Fatalf("imported verifying task is in the verify queue: %+v", n)
 	}
 }
+
+// A person who has checked the work can pass a task still waiting for agent
+// verification, even while a verifier holds it; the loop does not stall.
+func TestHumanPassesVerifying(t *testing.T) {
+	b, _ := newBoard(t)
+	tk := must(b.Create(Definition{Title: "人直接验", Direction: []string{"F2"}, HumanVerify: true}, dispatch, false))
+	must(b.Take(tk.ID, dev, RoleDev, time.Hour))
+	must(b.Done(tk.ID, dev, "做完了", nil, nil))
+	must(b.Take(tk.ID, verifier, RoleVerify, time.Hour))
+
+	_, err := b.HumanReview([]Review{{Task: tk.ID, Pass: true}}, verifier)
+	wantCode(t, err, ErrForbidden)
+	res := must(b.HumanReview([]Review{{Task: tk.ID, Pass: true, Note: "我自己验过了"}}, human))
+	x := must(b.Get(tk.ID))
+	if res[0].Status != Done || x.DoneAt == nil || x.Claim != nil {
+		t.Fatalf("passed by a person: %+v %+v", res, x)
+	}
+
+	other := must(b.Create(Definition{Title: "人直接退回", Direction: []string{"F2"}}, dispatch, false))
+	must(b.Take(other.ID, dev, RoleDev, time.Hour))
+	must(b.Done(other.ID, dev, "做完了", nil, nil))
+	res = must(b.HumanReview([]Review{{Task: other.ID, Pass: false, Note: "按钮没反应"}}, human))
+	if res[0].Status != Ready {
+		t.Fatalf("sent back by a person: %+v", res)
+	}
+	res = must(b.HumanReview([]Review{{Task: other.ID, Pass: true}}, human))
+	if res[0].Error == "" {
+		t.Fatalf("a ready task cannot be verified: %+v", res)
+	}
+}
