@@ -6,6 +6,7 @@ import type { Definition, Mirror, Status, Task } from "../types";
 import TaskForm from "../components/TaskForm.vue";
 import AppIcon from "../components/AppIcon.vue";
 import TaskBranch from "../components/TaskBranch.vue";
+import SelectMenu from "../components/SelectMenu.vue";
 
 const groups: [string, Status[]][] = [
   ["未完成", ["draft", "ready", "developing", "verifying", "waiting_decision", "human_verify"]],
@@ -68,7 +69,7 @@ const waiting = computed(() => counts.value[2] ?? 0);
     </div>
     <div class="wb-toolbar-filters">
       <label class="wb-inline-search"><AppIcon name="search" /><input v-model="q" placeholder="搜索任务" aria-label="搜索任务" /></label>
-      <select v-model="direction" class="wb-filter-select" aria-label="按方向筛选"><option value="">全部方向</option><option v-for="it in mirror?.direction?.items || []" :key="it.id" :value="it.id">{{ it.id }} {{ it.title }}</option></select>
+      <SelectMenu v-model="direction" label="按方向筛选" trigger-class="wb-select-trigger wb-filter-select" align="right" :options="[{ value: '', label: '全部方向' }, ...(mirror?.direction?.items || []).map((it) => ({ value: it.id, label: it.id + ' ' + it.title }))]" />
     </div>
   </div>
   <div class="wb-task-list">

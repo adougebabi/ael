@@ -4,6 +4,7 @@ import { api, ApiError, explain, p, project, setCSRF } from "./api";
 import { go, route } from "./router";
 import type { Inbox, Project } from "./types";
 import AppIcon from "./components/AppIcon.vue";
+import SelectMenu from "./components/SelectMenu.vue";
 import Login from "./pages/Login.vue";
 import InboxPage from "./pages/InboxPage.vue";
 import TasksPage from "./pages/TasksPage.vue";
@@ -92,13 +93,13 @@ function focusMain() { document.getElementById("main-content")?.focus(); }
         <span class="wb-brand-name">ael<span class="wb-brand-sub">WORKSPACE</span></span>
       </a>
       <div v-if="projects.length" class="wb-project">
-        <div class="wb-project-switch">
+        <SelectMenu v-if="projects.length > 1" v-model="project" label="项目" trigger-class="wb-project-switch" :options="projects.map((x) => ({ value: x.id, label: x.name, hint: x.id }))">
           <span class="wb-project-symbol"><AppIcon name="terminal" /></span>
-          <span class="wb-project-text"><strong>{{ current?.name || project }}</strong><small>{{ projects.length > 1 ? "切换项目" : project }}</small></span>
-          <AppIcon v-if="projects.length > 1" name="chevron" />
-          <select v-model="project" aria-label="项目">
-            <option v-for="x in projects" :key="x.id" :value="x.id">{{ x.name }}</option>
-          </select>
+          <span class="wb-project-text"><strong>{{ current?.name || project }}</strong><small>切换项目</small></span>
+        </SelectMenu>
+        <div v-else class="wb-project-switch">
+          <span class="wb-project-symbol"><AppIcon name="terminal" /></span>
+          <span class="wb-project-text"><strong>{{ current?.name || project }}</strong><small>{{ project }}</small></span>
         </div>
       </div>
       <div class="wb-nav-title">项目空间</div>

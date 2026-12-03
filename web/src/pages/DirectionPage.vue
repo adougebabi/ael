@@ -7,6 +7,7 @@ import type { Mirror, Report, Task } from "../types";
 import Markdown from "../components/Markdown.vue";
 import FileEditor from "../components/FileEditor.vue";
 import Modal from "../components/Modal.vue";
+import SelectMenu from "../components/SelectMenu.vue";
 
 const mirror = ref<Mirror | null>(null);
 const tasks = ref<Task[]>([]);
@@ -79,7 +80,7 @@ async function correct() {
       <span>生成从</span><input v-model="since" type="date" aria-label="开始日期" /><span>到现在的报告</span>
       <button class="primary" @click="makeReport">生成报告</button>
       <span class="grow"></span>
-      <select :value="reportID" aria-label="历史报告" @change="go('/direction', { tab: 'reports', report: ($event.target as HTMLSelectElement).value })"><option value="">历史报告</option><option v-for="r in reports" :key="r.id" :value="r.id">{{ r.id }} · {{ r.since.slice(0, 10) }} ~ {{ r.until.slice(0, 10) }}</option></select>
+      <SelectMenu :model-value="reportID" label="历史报告" placeholder="历史报告" :options="reports.map((r) => ({ value: r.id, label: r.id, hint: r.since.slice(0, 10) + ' ~ ' + r.until.slice(0, 10) }))" @update:model-value="(v: string) => go('/direction', { tab: 'reports', report: v })" />
     </div>
     <div v-if="report" class="stack">
       <div class="row"><h2 class="grow">{{ report.id }}：{{ report.since.slice(0, 10) }} ~ {{ when(report.until) }}</h2><button @click="correcting = true">基于这份报告记录纠偏</button></div>

@@ -101,9 +101,6 @@ table.list tr:hover td { background: #fafbff; }
 .timeline li { padding: 8px 0 8px 18px; border-left: 2px solid var(--line); position: relative; }
 .timeline li::before { content: ""; position: absolute; left: -6px; top: 15px; width: 10px; height: 10px; border-radius: 50%; background: var(--panel); border: 2px solid var(--accent-line); }
 
-/* Project picker inside the Workbench project card. */
-.wb-project-switch select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-.wb-project-switch { position: relative; }
 
 @media (max-width: 760px) {
   .split, .split.side-right { grid-template-columns: 1fr; }

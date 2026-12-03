@@ -146,7 +146,8 @@ test("settings: a token is shown once", async () => {
 test("switching projects reloads the page", async () => {
   await page.goto("/#/tasks/T-1");
   await expect(page.getByRole("heading", { name: /登录表单错误提示/ })).toBeVisible();
-  await page.getByLabel("项目", { exact: true }).selectOption("other");
+  await page.getByRole("button", { name: "项目", exact: true }).click();
+  await page.getByRole("option", { name: /另一个项目/ }).click();
   await expect(page).toHaveURL(/#\/tasks$/);
   await page.goto("/#/inbox");
   await expect(page.getByRole("note")).toContainText("还没有方向"); // this project never synced a direction
@@ -155,7 +156,8 @@ test("switching projects reloads the page", async () => {
   await card.getByRole("button", { name: "审阅" }).click();
   await card.getByRole("button", { name: "批准", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("P-1 已批准");
-  await page.getByLabel("项目", { exact: true }).selectOption("demo");
+  await page.getByRole("button", { name: "项目", exact: true }).click();
+  await page.getByRole("option", { name: /演示项目/ }).click();
   await expect(page.locator(".card", { hasText: "另一个项目的提案" })).toHaveCount(0);
 });
 

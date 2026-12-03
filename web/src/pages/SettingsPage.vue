@@ -45,7 +45,7 @@ ael sync        # 然后提交 .ael/ 和 AGENTS.md / CLAUDE.md</pre>
     <div class="row" style="margin-bottom:10px"><input v-model="label" placeholder="Agent 名字，例如 agent-dev" aria-label="Agent 名字" /><button class="primary" :disabled="!label" @click="issue('agent')">发 Agent token</button><button @click="issue('human')">发我的个人 token</button></div>
     <table class="list">
       <thead><tr><th>名字</th><th>类型</th><th class="wide">发放</th><th></th></tr></thead>
-      <tbody><tr v-for="t in tokens" :key="t.id"><td>{{ t.label }}</td><td>{{ t.kind === "agent" ? "Agent" : "个人" }}</td><td class="wide small muted">{{ t.created_by }} · {{ when(t.created) }}</td><td><span v-if="t.revoked" class="tag">已吊销</span><button v-else class="danger" @click="revoke(t)">吊销</button></td></tr></tbody>
+      <tbody><tr v-for="t in tokens" :key="t.id"><td>{{ t.label }}</td><td>{{ t.kind === "agent" ? "Agent" : "个人" }}</td><td class="wide small muted">{{ t.created_by }} · {{ when(t.created) }}</td><td><span v-if="t.revoked" class="tag as-control">已吊销</span><button v-else class="small danger" @click="revoke(t)">吊销</button></td></tr></tbody>
     </table>
   </div>
   <div class="card" style="max-width:420px">
