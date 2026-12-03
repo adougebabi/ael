@@ -34,6 +34,17 @@ async function act(action: string, body: Record<string, unknown>) {
 }
 function cancel() { const reason = prompt("取消原因："); if (reason) act("cancel", { reason }); }
 function back() { const reason = prompt("退回原因（写明具体问题）："); if (reason) act("back", { reason }); }
+async function verified() {
+  const t = task.value!;
+  const ask = t.status === "verifying" ? "你已经亲自验证过，直接通过（跳过 Agent 验证）并完成任务？可以写一句备注：" : "人工验证通过并完成任务？可以写一句备注：";
+  const note = prompt(ask, "");
+  if (note === null) return;
+  try {
+    const r = await api.post<{ results: { task: string; error?: string }[] }>(p("reviews"), { reviews: [{ task: t.id, pass: true, note }] });
+    error.value = r.results[0]?.error || "";
+    load();
+  } catch (e) { error.value = explain(e); }
+}
 async function save(def: Definition, reason: string) {
   try { await api.put(p("tasks/" + props.id), { definition: def, reason }); editing.value = false; go("/tasks/" + props.id); load(); } catch (e) { error.value = explain(e); }
 }
@@ -58,7 +69,7 @@ const situation = computed(() => {
     case "draft": return "等你确认：" + (t.draft_reason || "确认后进入待开发。");
     case "ready": return "等开发角色领取。";
     case "developing": return (t.claim?.actor.name || "开发者") + " 正在开发。";
-    case "verifying": return t.children ? "子任务已全部结束，等验证角色做整体验收。" : "等验证角色对照验收条件检查。";
+    case "verifying": return (t.children ? "子任务已全部结束，等验证角色做整体验收。" : "等验证角色对照验收条件检查。") + "你已经亲自验过的话，可以直接点「验证通过」或「退回」。";
     case "human_verify": return "等你在收件箱里人工验证。";
     case "waiting_decision": return "等你在收件箱里做决定，之后任务继续。";
     case "done": return "已完成。";
@@ -77,6 +88,7 @@ const situation = computed(() => {
           <template v-if="open">
             <button v-if="task.status === 'draft'" class="primary" @click="act('confirm', { note: '' })">确认草稿</button>
             <button v-if="task.status === 'verifying' || task.status === 'human_verify'" @click="back">退回</button>
+            <button v-if="task.status === 'verifying' || task.status === 'human_verify'" class="primary" @click="verified">验证通过</button>
             <button v-if="canSplit" @click="splitting = true"><AppIcon name="plus" />新建子任务</button>
             <button @click="editing = true">编辑</button>
             <button class="danger" @click="cancel">取消任务</button>

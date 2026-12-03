@@ -698,7 +698,10 @@ type ReviewResult struct {
 	Error  string `json:"error,omitempty"`
 }
 
-// HumanReview applies a batch of verifications from the human inbox.
+// HumanReview applies a batch of verifications from a person. Besides the
+// human inbox, a person may verify a task still waiting for agent
+// verification: having checked it themselves covers the agent step, so the
+// loop does not stall when no verifier is running.
 func (b *Board) HumanReview(reviews []Review, actor Actor) ([]ReviewResult, error) {
 	if err := requireHuman(actor, "verify in the human inbox"); err != nil {
 		return nil, err
@@ -710,14 +713,14 @@ func (b *Board) HumanReview(reviews []Review, actor Actor) ([]ReviewResult, erro
 		var err error
 		if r.Pass {
 			t, err = b.mutate(r.Task, actor, "verified", func(tx *sql.Tx, t *Task, e *Event) error {
-				if t.Status != HumanVerify {
-					return errf(ErrState, "task %s is %s, not waiting for human verification", t.ID, t.Status)
+				if !humanVerifiable(t.Status) {
+					return errf(ErrState, "task %s is %s, not waiting for verification", t.ID, t.Status)
 				}
 				if err := b.noOpenChildren(tx, t, "verify it"); err != nil {
 					return err
 				}
 				now := b.now()
-				t.Status, t.DoneAt = Done, &now
+				t.Status, t.DoneAt, t.Claim = Done, &now, nil
 				e.Note = r.Note
 				return nil
 			})
@@ -726,8 +729,8 @@ func (b *Board) HumanReview(reviews []Review, actor Actor) ([]ReviewResult, erro
 				err = errf(ErrInvalid, "say why task %s is sent back", r.Task)
 			} else if cur, gerr := b.Get(r.Task); gerr != nil {
 				err = gerr
-			} else if cur.Status != HumanVerify {
-				err = errf(ErrState, "task %s is %s, not waiting for human verification", r.Task, cur.Status)
+			} else if !humanVerifiable(cur.Status) {
+				err = errf(ErrState, "task %s is %s, not waiting for verification", r.Task, cur.Status)
 			} else {
 				t, err = b.Back(r.Task, actor, r.Note)
 			}
@@ -741,6 +744,10 @@ func (b *Board) HumanReview(reviews []Review, actor Actor) ([]ReviewResult, erro
 	}
 	return out, nil
 }
+
+// humanVerifiable reports whether a person may pass or send back a task in
+// this state through a review.
+func humanVerifiable(s Status) bool { return s == Verifying || s == HumanVerify }
 
 // Filter selects tasks for lists. Zero values match everything.
 type Filter struct {

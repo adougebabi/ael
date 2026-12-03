@@ -87,6 +87,18 @@ test("tasks list and detail", async () => {
   await expect(page.locator(".timeline")).toContainText("人工验证通过");
 });
 
+test("a person passes a task still waiting for agent verification", async () => {
+  await page.getByRole("navigation", { name: "主导航" }).getByRole("link", { name: "任务" }).click();
+  await page.getByRole("tab", { name: /^推进中/ }).click();
+  await page.getByRole("link", { name: /密码表单错误提示/ }).click();
+  await expect(page.locator(".wb-situation")).toContainText("可以直接点「验证通过」");
+  page.once("dialog", (d) => d.accept("我在 /login 验过了"));
+  await page.getByRole("button", { name: "验证通过" }).click();
+  await expect(page.locator(".wb-detail-meta .tag").first()).toHaveText("完成");
+  await page.getByRole("tab", { name: /执行记录/ }).click();
+  await expect(page.locator(".timeline")).toContainText("我在 /login 验过了");
+});
+
 test("big tasks unfold into subtasks", async () => {
   await page.getByRole("navigation", { name: "主导航" }).getByRole("link", { name: "任务" }).click();
   await page.getByRole("tab", { name: /^未完成/ }).click();
@@ -125,7 +137,7 @@ test("direction, report and correction", async () => {
   await page.getByLabel("开始日期").fill("2020-01-01");
   await page.getByRole("button", { name: "生成报告" }).click();
   await expect(page.getByText("近期重点 F2 在本期没有任何任务")).toBeVisible();
-  await expect(page.getByText(/人工通过 2/)).toBeVisible();
+  await expect(page.getByText(/人工通过 3/)).toBeVisible();
   await shot("4-report");
   await page.getByRole("button", { name: "基于这份报告记录纠偏" }).click();
   await page.getByLabel("标题").fill("差点做了英文版");
