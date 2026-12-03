@@ -79,3 +79,36 @@ func (d *Direction) Item(id string) (DirectionItem, bool) {
 	}
 	return DirectionItem{}, false
 }
+
+// placeholder matches item text that only says what to write, as the
+// template from `ael init` does: "（项目要达成的结果）".
+var placeholder = regexp.MustCompile(`^[（(][^（()）]*[)）]$`)
+
+// Unfilled reports whether the direction has no real item a task could
+// serve: no items outside the not-doing section, or only placeholder text.
+// An unfilled direction is the init template, which must not steer work.
+func (d *Direction) Unfilled() bool {
+	if d == nil {
+		return true
+	}
+	for _, it := range d.Items {
+		if it.Excluded {
+			continue
+		}
+		if t := strings.TrimSpace(it.Title); t != "" && !placeholder.MatchString(t) {
+			return false
+		}
+	}
+	return true
+}
+
+// Notice says what is wrong with the direction for planning work, or "".
+func (d *Direction) Notice() string {
+	switch {
+	case d == nil:
+		return "项目还没有方向（.ael/direction.md）。按方向建的任务都会成为草稿，请人先写方向。"
+	case d.Unfilled():
+		return "方向还是模板，没有填写（.ael/direction.md）。按方向建的任务都会成为草稿，请人先填写目标和近期重点。"
+	}
+	return ""
+}

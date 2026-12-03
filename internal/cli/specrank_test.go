@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -194,5 +195,35 @@ func TestMigrateRelink(t *testing.T) {
 	}
 	if out := w.ok("person", "migrate", "v2", "relink", "--plan", file); !strings.Contains(out, "没有需要改写的链接") {
 		t.Fatalf("second run: %s", out)
+	}
+}
+
+func TestContextNotices(t *testing.T) {
+	w := newWorld(t)
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", w.repo, "-c", "user.name=t", "-c", "user.email=t@example.org"}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	git("init", "-q")
+	w.ok("", "init", "--server", w.serverURL, "--project", "demo")
+	ctx := w.ok("dev", "context")
+	if !strings.Contains(ctx, "注意：方向还是模板") {
+		t.Fatalf("template direction notice missing:\n%s", ctx)
+	}
+	if !strings.Contains(ctx, "个知识文件有未提交的改动：.ael/direction.md") {
+		t.Fatalf("uncommitted reminder missing:\n%s", ctx)
+	}
+	if in := w.ok("person", "inbox"); !strings.Contains(in, "注意：方向还是模板") {
+		t.Fatalf("inbox notice missing:\n%s", in)
+	}
+	w.write(kb.DirectionFile, testDirection)
+	git("add", "-A")
+	git("commit", "-q", "-m", "init")
+	ctx = w.ok("dev", "context")
+	if strings.Contains(ctx, "注意：") || strings.Contains(ctx, "未提交的改动") {
+		t.Fatalf("no notices once filled and committed:\n%s", ctx)
 	}
 }

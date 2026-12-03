@@ -407,3 +407,34 @@ func TestVersionEndpoint(t *testing.T) {
 		t.Fatalf("header: %v %v", resp.Header, err)
 	}
 }
+
+// The init template names F1 but says nothing; work must not be planned
+// against it, and the inbox tells a person to fill it in.
+func TestTemplateDirection(t *testing.T) {
+	e := newEnv(t)
+	e.person("POST", "/api/projects", map[string]string{"id": "ael", "name": "AEL"}, 200, nil)
+	dev := e.token("ael", "agent-b")
+	base := "/api/projects/ael"
+	var in Inbox
+	e.person("GET", base+"/inbox", nil, 200, &in)
+	if !strings.Contains(in.Direction, "还没有方向") {
+		t.Fatalf("no direction: %q", in.Direction)
+	}
+	template := "# 方向\n\n## 目标\n\n- G1 （项目要达成的结果）\n\n## 近期重点\n\n- F1 （当前优先做的事）\n\n## 不做\n\n- N1 （明确不做的事）\n"
+	e.agent(dev, "POST", base+"/sync", SyncRequest{Commit: "c1", Files: files(map[string]string{kb.DirectionFile: template})}, 200, nil)
+	var tk task.Task
+	e.agent(dev, "POST", base+"/tasks", map[string]any{"title": "按模板建的任务", "direction": []string{"F1"}}, 200, &tk)
+	if tk.Status != task.Draft || !strings.Contains(tk.DraftReason, "模板") {
+		t.Fatalf("template direction: %+v", tk)
+	}
+	e.person("GET", base+"/inbox", nil, 200, &in)
+	if !strings.Contains(in.Direction, "还是模板") {
+		t.Fatalf("inbox notice: %q", in.Direction)
+	}
+	e.agent(dev, "POST", base+"/sync", SyncRequest{Commit: "c2", Files: files(map[string]string{kb.DirectionFile: direction})}, 200, nil)
+	in = Inbox{} // decoding keeps fields the response omits
+	e.person("GET", base+"/inbox", nil, 200, &in)
+	if in.Direction != "" {
+		t.Fatalf("filled direction: %q", in.Direction)
+	}
+}

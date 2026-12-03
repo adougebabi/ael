@@ -179,6 +179,32 @@ func TestFormatRoundTrip(t *testing.T) {
 	}
 }
 
+func TestDirectionUnfilled(t *testing.T) {
+	parse := func(body string) *Direction {
+		d, err := Parse(DirectionFile, []byte(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ParseDirection(d)
+	}
+	for body, want := range map[string]bool{
+		"# 方向\n\n## 目标\n- G1 （项目要达成的结果）\n## 近期重点\n- F1 (当前优先做的事)\n## 不做\n- N1 移动端\n": true,
+		"# 方向\n\n## 不做\n- N1 移动端\n":               true, // only exclusions
+		"# 方向\n\n## 近期重点\n- F1\n":                 true,
+		"# 方向\n\n## 近期重点\n- F1 （占位）\n- F2 批量验证\n": false,
+		"# 方向\n\n## 目标\n- G1 规范由人审阅（含决策）\n":       false,
+	} {
+		d := parse(body)
+		if d.Unfilled() != want || (d.Notice() != "") != want {
+			t.Errorf("Unfilled = %v, want %v for\n%s", d.Unfilled(), want, body)
+		}
+	}
+	var none *Direction
+	if !none.Unfilled() || !strings.Contains(none.Notice(), "还没有方向") {
+		t.Error("missing direction")
+	}
+}
+
 func TestDirection(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, ".ael/direction.md", `# 方向

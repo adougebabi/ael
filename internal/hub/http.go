@@ -456,6 +456,9 @@ type Inbox struct {
 	Verify    []task.Task     `json:"verify"`
 	Drafts    []task.Task     `json:"drafts"`
 	Stale     []Proposal      `json:"stale"`
+	// Direction is set when the direction anchor is missing or still the
+	// template: until a person writes it, planned work becomes drafts.
+	Direction string `json:"direction_notice,omitempty"`
 }
 
 func (h *Hub) inbox(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
@@ -475,8 +478,15 @@ func (h *Hub) inbox(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, 
 	if in.Verify, _, err = b.List(task.Filter{Status: []task.Status{task.HumanVerify}}); err != nil {
 		return nil, err
 	}
-	in.Drafts, _, err = b.List(task.Filter{Status: []task.Status{task.Draft}})
-	return in, err
+	if in.Drafts, _, err = b.List(task.Filter{Status: []task.Status{task.Draft}}); err != nil {
+		return nil, err
+	}
+	m, err := h.Knowledge(project)
+	if err != nil {
+		return nil, err
+	}
+	in.Direction = m.Direction.Notice()
+	return in, nil
 }
 
 // SyncRequest is sent by `ael sync`: the results of applying the previously

@@ -8,7 +8,9 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"ael/internal/hub"
@@ -206,6 +208,31 @@ type SyncResult struct {
 	// Lint counts spec check findings in the checkout after sync; details
 	// come from `ael spec lint`.
 	Lint *LintCount `json:"lint,omitempty"`
+	// Uncommitted lists knowledge files that differ from the last commit,
+	// so an approved change written by an earlier sync is not forgotten.
+	Uncommitted []string `json:"uncommitted,omitempty"`
+}
+
+// uncommittedKnowledge lists knowledge files git reports as changed or
+// untracked. Outside git it lists nothing.
+func uncommittedKnowledge(root string) []string {
+	out, err := exec.Command("git", "-C", root, "status", "--porcelain", "-z", "--untracked-files=all", "--", kb.DirectionFile, kb.SpecsDir, kb.DecisionsDir).Output()
+	if err != nil {
+		return nil
+	}
+	var files []string
+	entries := strings.Split(string(out), "\x00")
+	for i := 0; i < len(entries); i++ {
+		e := entries[i]
+		if len(e) < 4 {
+			continue
+		}
+		if e[0] == 'R' || e[0] == 'C' {
+			i++ // the next entry is the old name
+		}
+		files = append(files, e[3:])
+	}
+	return files
 }
 
 // LintCount summarizes spec check findings.
@@ -245,6 +272,7 @@ func (c *client) sync() (*SyncResult, error) {
 	res := &SyncResult{Snapshot: resp.Snapshot, Written: []string{}, Stale: []string{}, Guidance: resp.GuidanceVersion}
 	if len(resp.Pending) == 0 {
 		res.Lint = lintSummary(c.root)
+		res.Uncommitted = uncommittedKnowledge(c.root)
 		return res, nil
 	}
 	var done []applied
@@ -288,6 +316,7 @@ func (c *client) sync() (*SyncResult, error) {
 	}
 	res.Snapshot = resp.Snapshot
 	res.Lint = lintSummary(c.root)
+	res.Uncommitted = uncommittedKnowledge(c.root)
 	return res, nil
 }
 
@@ -307,6 +336,16 @@ func (r *SyncResult) print(w io.Writer) {
 	}
 	if len(r.Written) == 0 && len(r.Stale) == 0 {
 		fmt.Fprintln(w, "知识已同步，没有待写入的变更。")
+	}
+	var left []string
+	for _, p := range r.Uncommitted {
+		if !slices.Contains(r.Written, p) {
+			left = append(left, p)
+		}
+	}
+	if len(left) > 0 {
+		fmt.Fprintf(w, "%d 个知识文件有未提交的改动：%s\n", len(left), strings.Join(left, "、"))
+		fmt.Fprintln(w, "  之前 sync 写入的已批准变更，请提交；自己改的规范不要直接提交，用 ael spec propose 走审阅。")
 	}
 	if r.Lint != nil && r.Lint.Errors+r.Lint.Warnings > 0 {
 		fmt.Fprintf(w, "规范检查：%d 个错误，%d 个警告。运行 ael spec lint 查看；修正走 ael spec propose。\n", r.Lint.Errors, r.Lint.Warnings)
@@ -404,9 +443,10 @@ func cmdContext(e *Env, args []string) error {
 	w := e.Stdout
 	fmt.Fprintf(w, "%s\n", strings.TrimSpace(out.Guidance))
 	fmt.Fprintf(w, "\n---\n\n# 方向（%s）\n\n", kb.DirectionFile)
-	if out.Direction == nil {
-		fmt.Fprintln(w, "项目还没有方向锚点。不要自行设定方向，先请人编写。")
-	} else {
+	if notice := out.Direction.Notice(); notice != "" {
+		fmt.Fprintf(w, "注意：%s不要自行设定方向，人会在收件箱看到这条提醒。\n\n", notice)
+	}
+	if out.Direction != nil {
 		section := ""
 		for _, it := range out.Direction.Items {
 			if it.Section != section {

@@ -507,6 +507,9 @@ func cmdInbox(e *Env, args []string) error {
 		return printJSON(e.Stdout, in)
 	}
 	w := e.Stdout
+	if in.Direction != "" {
+		fmt.Fprintf(w, "注意：%s\n\n", in.Direction)
+	}
 	fmt.Fprintf(w, "规范提案 %d · 决策 %d · 人工验证 %d · 草稿 %d · 过期提案 %d\n", len(in.Proposals), len(in.Decisions), len(in.Verify), len(in.Drafts), len(in.Stale))
 	for _, p := range in.Proposals {
 		fmt.Fprintf(w, "\n提案 %s %s（%s，来自 %s）\n", p.ID, p.Title, p.Path, p.Author.Name)

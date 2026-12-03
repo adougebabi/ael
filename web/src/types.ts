@@ -40,7 +40,7 @@ export interface Mirror {
 }
 export interface Change { path: string; change: string; id?: string; title?: string; kind?: string; proposal?: string }
 export interface Evolution { seq: number; at: string; commit: string; pushed_by: string; baseline?: boolean; files?: number; changes: Change[] }
-export interface Inbox { proposals: Proposal[]; decisions: Decision[]; verify: Task[]; drafts: Task[]; stale: Proposal[] }
+export interface Inbox { proposals: Proposal[]; decisions: Decision[]; verify: Task[]; drafts: Task[]; stale: Proposal[]; direction_notice?: string }
 export interface TaskRef { id: string; title: string; status: Status; summary?: string; bounces?: number; direction?: string[] }
 export interface Report {
   id: string; created: string; by: string; since: string; until: string;
