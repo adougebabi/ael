@@ -233,7 +233,7 @@ func Parse(rel string, raw []byte) (Doc, error) {
 		}
 	}
 	if doc.Title == "" {
-		doc.Title = headingTitle(doc.Body, name)
+		doc.Title = headingTitle(withoutMigrationNote(doc.Body), name)
 	}
 	for i, p := range doc.Paths {
 		doc.Paths[i] = cleanScope(p)

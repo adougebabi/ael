@@ -464,24 +464,42 @@ func cmdContext(e *Env, args []string) error {
 	for _, r := range fit.Full {
 		fmt.Fprintf(w, "\n## %s（%s）\n\n命中：%s\n\n%s\n", r.Title, r.Path, r.reason, strings.TrimSpace(stripTitle(r.Body)))
 	}
-	listLine := func(r rankedSpec) {
-		desc := r.Summary
-		if desc == "" {
-			desc = kb.Excerpt(stripTitle(r.Body), 80)
+	// When every listed spec applies for the same reason, say it once in the
+	// heading instead of on each line.
+	sameReason := func(rs []rankedSpec) string {
+		if len(rs) < 2 {
+			return ""
+		}
+		for _, r := range rs[1:] {
+			if r.reason != rs[0].reason {
+				return ""
+			}
+		}
+		return rs[0].reason
+	}
+	listLine := func(r rankedSpec, shared string) {
+		desc := kb.Describe(r.Doc, 80)
+		if shared != "" {
+			fmt.Fprintf(w, "- %s（%s）：%s\n", r.Title, r.Path, desc)
+			return
 		}
 		fmt.Fprintf(w, "- %s（%s）[%s]：%s\n", r.Title, r.Path, r.reason, desc)
 	}
 	if len(fit.MustRead) > 0 {
 		fmt.Fprintf(w, "\n## 开工前必读（%d 条，比上面的全文更贴近这次改动，但超出篇幅预算）\n\n", len(fit.MustRead))
 		for _, r := range fit.MustRead {
-			listLine(r)
+			listLine(r, "")
 		}
 		fmt.Fprintf(w, "\n修改代码前先展开阅读：ael context --spec %s\n", strings.Join(out.MustRead, ","))
 	}
 	if len(fit.Listed) > 0 {
+		shared := sameReason(fit.Listed)
 		fmt.Fprintf(w, "\n## 其余适用规范（%d 条，篇幅原因只列出；动到相关内容前用 ael context --spec <路径> 读原文）\n\n", len(fit.Listed))
+		if shared != "" {
+			fmt.Fprintf(w, "都因为 %s 命中。\n\n", shared)
+		}
 		for _, r := range fit.Listed {
-			listLine(r)
+			listLine(r, shared)
 		}
 	}
 	if len(out.Decisions) > 0 {
