@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -21,7 +22,8 @@ const migrateUsage = `usage:
   ael migrate v2 export-tasks --server V2_URL --project V2_PROJECT --out FILE   < v2-token
   ael migrate v2 plan (--tasks FILE | --local-tasks) --out DIR
   ael migrate v2 apply --plan DIR/plan.json --digest DIGEST                    (person token)
-  ael migrate v2 link-parents --tasks FILE [--apply]                           (person token)`
+  ael migrate v2 link-parents --tasks FILE [--apply]                           (person token)
+  ael migrate v2 relink --plan DIR/plan.json [--apply]                         fix spec links after apply`
 
 func cmdMigrate(e *Env, args []string) error {
 	if len(args) < 2 || args[0] != "v2" {
@@ -36,7 +38,7 @@ func cmdMigrate(e *Env, args []string) error {
 	localTasks := f.Bool("local-tasks", false, "use the task snapshot committed in the checkout")
 	planFile := f.String("plan", "", "plan.json to apply")
 	digest := f.String("digest", "", "digest of the reviewed plan")
-	doLink := f.Bool("apply", false, "link-parents: make the changes (default: only show them)")
+	doLink := f.Bool("apply", false, "link-parents, relink: make the changes (default: only show them)")
 	if _, err := f.parse(args); err != nil {
 		return err
 	}
@@ -122,16 +124,25 @@ func cmdMigrate(e *Env, args []string) error {
 			return err
 		}
 		return linkParents(e, c, migrate.ParentLinks(v2), *doLink)
+	case "relink":
+		if *planFile == "" {
+			return errors.New(migrateUsage)
+		}
+		p, err := readPlan(*planFile)
+		if err != nil {
+			return err
+		}
+		c, err := connect(e)
+		if err != nil {
+			return err
+		}
+		return relink(e, c, p, *doLink)
 	case "apply":
 		if *planFile == "" || *digest == "" {
 			return errors.New(migrateUsage)
 		}
-		raw, err := os.ReadFile(*planFile)
+		p, err := readPlan(*planFile)
 		if err != nil {
-			return err
-		}
-		var p migrate.Plan
-		if err := json.Unmarshal(raw, &p); err != nil {
 			return err
 		}
 		c, err := connect(e)
@@ -141,7 +152,7 @@ func cmdMigrate(e *Env, args []string) error {
 		if filepath.Clean(c.root) != filepath.Clean(p.Root) {
 			return fmt.Errorf("the plan is for %s, not this checkout %s", p.Root, c.root)
 		}
-		res, err := migrate.Apply(&p, *digest, migrationTarget{c}, writeEntry)
+		res, err := migrate.Apply(p, *digest, migrationTarget{c}, writeEntry)
 		if res != nil && f.json {
 			printJSON(e.Stdout, res)
 		}
@@ -151,7 +162,7 @@ func cmdMigrate(e *Env, args []string) error {
 		if f.json {
 			return nil
 		}
-		fmt.Fprintf(e.Stdout, "迁移完成。\n  任务：新导入 %d，已存在 %d，恢复父子关系 %d\n  写入知识文件：%d\n  进收件箱待审：%d\n  删除：%d 项\n  更新入口：%s\n\n下一步：ael sync，检查 git status 后提交。\n", res.TasksCreated, res.TasksExisting, res.TasksLinked, len(res.Written), len(res.Proposed), len(res.Removed), strings.Join(res.Entries, "、"))
+		fmt.Fprintf(e.Stdout, "迁移完成。\n  任务：新导入 %d，已存在 %d，恢复父子关系 %d\n  写入知识文件：%d\n  进收件箱待审：%d\n  删除：%d 项\n  更新入口：%s\n\n下一步：ael sync，检查 git status 后提交；再运行 ael spec lint，处理迁移残留和失效链接。\n", res.TasksCreated, res.TasksExisting, res.TasksLinked, len(res.Written), len(res.Proposed), len(res.Removed), strings.Join(res.Entries, "、"))
 		return nil
 	}
 	return errors.New(migrateUsage)
@@ -282,5 +293,97 @@ func linkParents(e *Env, c *client, links map[string]string, apply bool) error {
 			fmt.Fprintf(e.Stdout, "  %s %s（%s，子任务完成 %d/%d）\n", id, out.Task.Title, statusText[out.Task.Status], p.Done, p.Total)
 		}
 	}
+	return nil
+}
+
+func readPlan(file string) (*migrate.Plan, error) {
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return nil, err
+	}
+	var p migrate.Plan
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
+// relink repairs links in knowledge files written by an earlier apply that
+// did not rewrite them. Each changed file becomes a proposal, so the fix goes
+// through the same review as any other spec change.
+func relink(e *Env, c *client, p *migrate.Plan, apply bool) error {
+	if filepath.Clean(c.root) != filepath.Clean(p.Root) {
+		return fmt.Errorf("the plan is for %s, not this checkout %s", p.Root, c.root)
+	}
+	if apply {
+		// Proposals are made against the server's mirror, and sync may write
+		// approved changes: sync before reading so each proposal's base is
+		// the file as it is now.
+		if _, err := c.sync(); err != nil {
+			return err
+		}
+	}
+	files, err := repoFiles(c.root)
+	if err != nil {
+		return err
+	}
+	exist := map[string]bool{}
+	for _, f := range files {
+		for d := f; d != "." && !exist[d]; d = path.Dir(d) {
+			exist[d] = true
+		}
+	}
+	moved := map[string]string{}
+	for _, k := range p.Knowledge {
+		if k.To != "" {
+			moved[k.From] = k.To
+		}
+	}
+	type change struct {
+		path, content string
+		notes         []string
+	}
+	var changes []change
+	for _, k := range p.Knowledge {
+		if k.To == "" || k.Action == migrate.ActSkip {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(c.root, filepath.FromSlash(k.To)))
+		if os.IsNotExist(err) {
+			continue
+		} else if err != nil {
+			return err
+		}
+		text, notes := migrate.Relink(string(raw), k.From, k.To, moved, func(p string) bool { return exist[p] })
+		if text != string(raw) {
+			changes = append(changes, change{k.To, text, notes})
+		}
+	}
+	w := e.Stdout
+	n := 0
+	for _, ch := range changes {
+		fmt.Fprintf(w, "%s（%d 处）\n", ch.path, len(ch.notes))
+		for _, note := range ch.notes {
+			fmt.Fprintf(w, "  %s\n", note)
+		}
+		n += len(ch.notes)
+	}
+	if len(changes) == 0 {
+		fmt.Fprintln(w, "没有需要改写的链接。")
+		return nil
+	}
+	if !apply {
+		fmt.Fprintf(w, "\n%d 个文件、%d 处链接需要改写（未提交）。确认后加 --apply，每个文件作为一个规范提案提交。\n", len(changes), n)
+		return nil
+	}
+	for _, ch := range changes {
+		var out hub.Proposal
+		reason := "v2 迁移时文件改了名，正文链接没跟着改：\n- " + strings.Join(ch.notes, "\n- ")
+		if err := c.do("POST", "proposals", map[string]any{"path": ch.path, "content": ch.content, "title": "迁移修复：改写链接", "reason": reason}, &out); err != nil {
+			return fmt.Errorf("%s: %w", ch.path, err)
+		}
+		fmt.Fprintf(w, "%s %s（%s）\n", out.ID, out.Path, out.Status)
+	}
+	fmt.Fprintln(w, "\n已提交。人批准后运行 ael sync 写入，再提交。")
 	return nil
 }

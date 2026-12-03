@@ -233,7 +233,7 @@ func Parse(rel string, raw []byte) (Doc, error) {
 		}
 	}
 	if doc.Title == "" {
-		doc.Title = headingTitle(doc.Body, name)
+		doc.Title = headingTitle(withoutMigrationNote(doc.Body), name)
 	}
 	for i, p := range doc.Paths {
 		doc.Paths[i] = cleanScope(p)
@@ -317,21 +317,52 @@ func (b *Base) Applicable(paths []string) []Doc {
 }
 
 // Overlaps reports whether two path scopes intersect. An empty scope is global.
+// A scope segment may be a glob such as "wake*.go" (path.Match syntax, one
+// segment per pattern), so a spec can cover files by name prefix without
+// claiming the whole directory.
 func Overlaps(a, b []string) bool {
 	if len(a) == 0 || len(b) == 0 {
 		return true
 	}
 	for _, x := range a {
-		x = cleanScope(x)
 		for _, y := range b {
-			y = cleanScope(y)
-			if x == "." || y == "." || x == y || strings.HasPrefix(y, x+"/") || strings.HasPrefix(x, y+"/") {
+			if scopeOverlaps(cleanScope(x), cleanScope(y)) {
 				return true
 			}
 		}
 	}
 	return false
 }
+
+// scopeOverlaps compares two scopes segment by segment down to the shorter
+// one: "web" contains "web/src/App.vue", and "core/wake*" overlaps
+// "core/wakeup.go" and "core".
+func scopeOverlaps(x, y string) bool {
+	if x == "." || y == "." || x == y {
+		return true
+	}
+	xs, ys := strings.Split(x, "/"), strings.Split(y, "/")
+	for i := 0; i < len(xs) && i < len(ys); i++ {
+		if !segmentMatches(xs[i], ys[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func segmentMatches(a, b string) bool {
+	if a == b {
+		return true
+	}
+	if ok, err := path.Match(a, b); err == nil && ok {
+		return true
+	}
+	ok, err := path.Match(b, a)
+	return err == nil && ok
+}
+
+// IsGlob reports whether a scope uses glob syntax.
+func IsGlob(p string) bool { return strings.ContainsAny(p, "*?[") }
 
 func cleanScope(p string) string {
 	p = path.Clean(strings.TrimPrefix(filepath.ToSlash(strings.TrimSpace(p)), "./"))

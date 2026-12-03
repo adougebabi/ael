@@ -186,6 +186,9 @@ func (h *Hub) checkDirection(project string, ids []string) string {
 	if m.Direction == nil {
 		return "项目还没有同步方向锚点"
 	}
+	if m.Direction.Unfilled() {
+		return "方向锚点还是模板，没有填写"
+	}
 	for _, id := range ids {
 		it, ok := m.Direction.Item(id)
 		switch {

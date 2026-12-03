@@ -121,6 +121,8 @@ button.wb-global-search:hover:enabled { background: #f3f4f8; border: 0; }
 .wb-header-actions { display: flex; gap: 8px; align-items: center; padding-top: 3px; flex-wrap: wrap; justify-content: flex-end; }
 .wb-banner { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 18px; padding: 11px 15px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font-size: 14px; color: #5d6679; }
 .wb-banner.error { background: var(--bad-soft); border-color: #f1d3da; color: #8f3646; }
+.wb-banner.warn { background: var(--warn-soft); border-color: #f2e0c5; color: var(--warn); }
+.wb-banner.warn .button { margin-left: auto; }
 .wb-banner.ok { background: var(--good-soft); border-color: #cfe7df; color: #1f5f55; }
 .wb-banner button { margin-left: auto; }
 

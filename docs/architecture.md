@@ -31,6 +31,8 @@ packaging/           Server 镜像、Compose 部署、官方发行来源
 
 front matter 只写和默认值不同的字段，未知字段视为错误。坏文件只作为问题列出，不影响其他文件。
 
+规范的 `paths` 决定它对哪些改动适用：目录前缀覆盖其下所有文件，每一段也可以写 glob（如 `internal/core/wake*`）；不写 `paths` 表示全局。`ael context` 按范围远近排序（精确命中 > glob > 目录前缀，越深越近），篇幅预算内给全文，比全文更近却放不下的列为"开工前必读"，其余只列标题和 `summary`（没写时取 Scope 段或第一段规则）。`ael spec lint` 检查 `paths` 是否匹配得到文件、是否过宽或和别的规范完全相同、相对链接、`summary`、篇幅、带日期的标题、重复小节和迁移残留；`ael spec propose` 提交前会自动检查。
+
 **Server 数据目录**
 
 | 文件 | 内容 |

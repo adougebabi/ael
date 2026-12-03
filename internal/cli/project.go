@@ -8,10 +8,10 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"ael/internal/hub"
 	"ael/internal/kb"
@@ -205,6 +205,50 @@ type SyncResult struct {
 	Written  []string `json:"written"`
 	Stale    []string `json:"stale"`
 	Guidance string   `json:"guidance_version"`
+	// Lint counts spec check findings in the checkout after sync; details
+	// come from `ael spec lint`.
+	Lint *LintCount `json:"lint,omitempty"`
+	// Uncommitted lists knowledge files that differ from the last commit,
+	// so an approved change written by an earlier sync is not forgotten.
+	Uncommitted []string `json:"uncommitted,omitempty"`
+}
+
+// uncommittedKnowledge lists knowledge files git reports as changed or
+// untracked. Outside git it lists nothing.
+func uncommittedKnowledge(root string) []string {
+	out, err := exec.Command("git", "-C", root, "status", "--porcelain", "-z", "--untracked-files=all", "--", kb.DirectionFile, kb.SpecsDir, kb.DecisionsDir).Output()
+	if err != nil {
+		return nil
+	}
+	var files []string
+	entries := strings.Split(string(out), "\x00")
+	for i := 0; i < len(entries); i++ {
+		e := entries[i]
+		if len(e) < 4 {
+			continue
+		}
+		if e[0] == 'R' || e[0] == 'C' {
+			i++ // the next entry is the old name
+		}
+		files = append(files, e[3:])
+	}
+	return files
+}
+
+// LintCount summarizes spec check findings.
+type LintCount struct {
+	Errors   int `json:"errors"`
+	Warnings int `json:"warnings"`
+}
+
+// lintSummary never fails sync: a check that cannot run is simply absent.
+func lintSummary(root string) *LintCount {
+	fs, err := lintCheckout(root)
+	if err != nil {
+		return nil
+	}
+	errs, warns := countLevels(fs)
+	return &LintCount{errs, warns}
 }
 
 type applied struct {
@@ -227,6 +271,8 @@ func (c *client) sync() (*SyncResult, error) {
 	}
 	res := &SyncResult{Snapshot: resp.Snapshot, Written: []string{}, Stale: []string{}, Guidance: resp.GuidanceVersion}
 	if len(resp.Pending) == 0 {
+		res.Lint = lintSummary(c.root)
+		res.Uncommitted = uncommittedKnowledge(c.root)
 		return res, nil
 	}
 	var done []applied
@@ -269,6 +315,8 @@ func (c *client) sync() (*SyncResult, error) {
 		return nil, err
 	}
 	res.Snapshot = resp.Snapshot
+	res.Lint = lintSummary(c.root)
+	res.Uncommitted = uncommittedKnowledge(c.root)
 	return res, nil
 }
 
@@ -288,6 +336,19 @@ func (r *SyncResult) print(w io.Writer) {
 	}
 	if len(r.Written) == 0 && len(r.Stale) == 0 {
 		fmt.Fprintln(w, "知识已同步，没有待写入的变更。")
+	}
+	var left []string
+	for _, p := range r.Uncommitted {
+		if !slices.Contains(r.Written, p) {
+			left = append(left, p)
+		}
+	}
+	if len(left) > 0 {
+		fmt.Fprintf(w, "%d 个知识文件有未提交的改动：%s\n", len(left), strings.Join(left, "、"))
+		fmt.Fprintln(w, "  之前 sync 写入的已批准变更，请提交；自己改的规范不要直接提交，用 ael spec propose 走审阅。")
+	}
+	if r.Lint != nil && r.Lint.Errors+r.Lint.Warnings > 0 {
+		fmt.Fprintf(w, "规范检查：%d 个错误，%d 个警告。运行 ael spec lint 查看；修正走 ael spec propose。\n", r.Lint.Errors, r.Lint.Warnings)
 	}
 }
 
@@ -317,6 +378,8 @@ func cmdContext(e *Env, args []string) error {
 	f.Var(&paths, "paths", "repository paths the work touches (comma separated or repeated)")
 	noSync := f.Bool("no-sync", false, "do not sync first")
 	budget := f.Int("budget", 20000, "characters of spec text to include in full; the rest is listed by path")
+	only := list{}
+	f.Var(&only, "spec", "print only these specs in full, by file path or id (comma separated or repeated)")
 	if _, err := f.parse(args); err != nil {
 		return err
 	}
@@ -324,17 +387,22 @@ func cmdContext(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
+	if len(only) > 0 {
+		return printSpecs(e, c.root, only, f.json)
+	}
 	out := struct {
-		Guidance  string        `json:"guidance"`
-		Version   string        `json:"guidance_version"`
-		Direction *kb.Direction `json:"direction"`
-		Specs     []kb.Doc      `json:"specs"`
-		Listed    []kb.Doc      `json:"specs_listed"`
-		Decisions []kb.Doc      `json:"decisions"`
-		Issues    []kb.Issue    `json:"issues"`
-		Sync      *SyncResult   `json:"sync,omitempty"`
-		SyncError string        `json:"sync_error,omitempty"`
-	}{Specs: []kb.Doc{}, Listed: []kb.Doc{}, Decisions: []kb.Doc{}}
+		Guidance  string            `json:"guidance"`
+		Version   string            `json:"guidance_version"`
+		Direction *kb.Direction     `json:"direction"`
+		Specs     []kb.Doc          `json:"specs"`
+		Listed    []kb.Doc          `json:"specs_listed"` // must-read first, then the rest
+		MustRead  []string          `json:"specs_must_read"`
+		Match     map[string]string `json:"spec_match"` // spec path → why it applies
+		Decisions []kb.Doc          `json:"decisions"`
+		Issues    []kb.Issue        `json:"issues"`
+		Sync      *SyncResult       `json:"sync,omitempty"`
+		SyncError string            `json:"sync_error,omitempty"`
+	}{Specs: []kb.Doc{}, Listed: []kb.Doc{}, MustRead: []string{}, Match: map[string]string{}, Decisions: []kb.Doc{}}
 	if !*noSync {
 		if out.Sync, err = c.sync(); err != nil {
 			out.SyncError = err.Error()
@@ -358,16 +426,27 @@ func cmdContext(e *Env, args []string) error {
 			out.Decisions = append(out.Decisions, d)
 		}
 	}
-	out.Specs, out.Listed = fitSpecs(specs, paths, *budget)
+	fit := fitSpecs(specs, paths, *budget)
+	out.Specs = docsOf(fit.Full)
+	out.Listed = append(docsOf(fit.MustRead), docsOf(fit.Listed)...)
+	for _, group := range [][]rankedSpec{fit.Full, fit.MustRead, fit.Listed} {
+		for _, r := range group {
+			out.Match[r.Path] = r.reason
+		}
+	}
+	for _, r := range fit.MustRead {
+		out.MustRead = append(out.MustRead, r.Path)
+	}
 	if f.json {
 		return printJSON(e.Stdout, out)
 	}
 	w := e.Stdout
 	fmt.Fprintf(w, "%s\n", strings.TrimSpace(out.Guidance))
 	fmt.Fprintf(w, "\n---\n\n# 方向（%s）\n\n", kb.DirectionFile)
-	if out.Direction == nil {
-		fmt.Fprintln(w, "项目还没有方向锚点。不要自行设定方向，先请人编写。")
-	} else {
+	if notice := out.Direction.Notice(); notice != "" {
+		fmt.Fprintf(w, "注意：%s不要自行设定方向，人会在收件箱看到这条提醒。\n\n", notice)
+	}
+	if out.Direction != nil {
 		section := ""
 		for _, it := range out.Direction.Items {
 			if it.Section != section {
@@ -382,17 +461,45 @@ func cmdContext(e *Env, args []string) error {
 		scope = strings.Join(paths, ", ")
 	}
 	fmt.Fprintf(w, "\n# 适用规范（%s：%d 条，全文 %d 条）\n", scope, len(out.Specs)+len(out.Listed), len(out.Specs))
-	for _, d := range out.Specs {
-		fmt.Fprintf(w, "\n## %s（%s）\n\n%s\n", d.Title, d.Path, strings.TrimSpace(stripTitle(d.Body)))
+	for _, r := range fit.Full {
+		fmt.Fprintf(w, "\n## %s（%s）\n\n命中：%s\n\n%s\n", r.Title, r.Path, r.reason, strings.TrimSpace(stripTitle(r.Body)))
 	}
-	if len(out.Listed) > 0 {
-		fmt.Fprintf(w, "\n## 其余适用规范（%d 条，篇幅原因只列出；动到相关内容前先读原文）\n\n", len(out.Listed))
-		for _, d := range out.Listed {
-			desc := d.Summary
-			if desc == "" {
-				desc = kb.Excerpt(stripTitle(d.Body), 80)
+	// When every listed spec applies for the same reason, say it once in the
+	// heading instead of on each line.
+	sameReason := func(rs []rankedSpec) string {
+		if len(rs) < 2 {
+			return ""
+		}
+		for _, r := range rs[1:] {
+			if r.reason != rs[0].reason {
+				return ""
 			}
-			fmt.Fprintf(w, "- %s（%s）：%s\n", d.Title, d.Path, desc)
+		}
+		return rs[0].reason
+	}
+	listLine := func(r rankedSpec, shared string) {
+		desc := kb.Describe(r.Doc, 80)
+		if shared != "" {
+			fmt.Fprintf(w, "- %s（%s）：%s\n", r.Title, r.Path, desc)
+			return
+		}
+		fmt.Fprintf(w, "- %s（%s）[%s]：%s\n", r.Title, r.Path, r.reason, desc)
+	}
+	if len(fit.MustRead) > 0 {
+		fmt.Fprintf(w, "\n## 开工前必读（%d 条，比上面的全文更贴近这次改动，但超出篇幅预算）\n\n", len(fit.MustRead))
+		for _, r := range fit.MustRead {
+			listLine(r, "")
+		}
+		fmt.Fprintf(w, "\n修改代码前先展开阅读：ael context --spec %s\n", strings.Join(out.MustRead, ","))
+	}
+	if len(fit.Listed) > 0 {
+		shared := sameReason(fit.Listed)
+		fmt.Fprintf(w, "\n## 其余适用规范（%d 条，篇幅原因只列出；动到相关内容前用 ael context --spec <路径> 读原文）\n\n", len(fit.Listed))
+		if shared != "" {
+			fmt.Fprintf(w, "都因为 %s 命中。\n\n", shared)
+		}
+		for _, r := range fit.Listed {
+			listLine(r, shared)
 		}
 	}
 	if len(out.Decisions) > 0 {
@@ -435,37 +542,56 @@ func stripTitle(body string) string {
 	return body
 }
 
-// fitSpecs includes full text for the specs closest to the work first, as
-// long as they fit the budget; the others are only listed. Closeness is the
-// longest spec path that overlaps the work paths; global specs come last
-// among equals, shorter specs before longer ones.
-func fitSpecs(specs []kb.Doc, paths []string, budget int) (full, listed []kb.Doc) {
-	score := func(d kb.Doc) int {
-		best := 0
-		for _, p := range d.Paths {
-			if kb.Overlaps([]string{p}, paths) && len(p) > best {
-				best = len(p)
+// printSpecs prints the named knowledge documents in full. A name is a path
+// relative to the project root or to .ael/specs, with or without .md, or an
+// id such as spec/backend/api. It reads the checkout only: `ael context`
+// has just synced it.
+func printSpecs(e *Env, root string, names []string, asJSON bool) error {
+	base, err := kb.Load(root)
+	if err != nil {
+		return err
+	}
+	find := func(name string) (kb.Doc, bool) {
+		name = strings.TrimPrefix(filepath.ToSlash(strings.TrimSpace(name)), "./")
+		for _, d := range base.Docs {
+			for _, cand := range []string{name, name + ".md", kb.SpecsDir + "/" + name, kb.SpecsDir + "/" + name + ".md"} {
+				if d.Path == cand {
+					return d, true
+				}
+			}
+			if d.ID == name {
+				return d, true
 			}
 		}
-		return best
+		return kb.Doc{}, false
 	}
-	sort.SliceStable(specs, func(i, j int) bool {
-		si, sj := score(specs[i]), score(specs[j])
-		if si != sj {
-			return si > sj
+	docs := []kb.Doc{}
+	var missing []string
+	for _, n := range names {
+		if d, ok := find(n); ok {
+			docs = append(docs, d)
+		} else {
+			missing = append(missing, n)
 		}
-		return len(specs[i].Body) < len(specs[j].Body)
-	})
-	full, listed = []kb.Doc{}, []kb.Doc{}
-	used := 0
-	for _, d := range specs {
-		n := utf8.RuneCountInString(d.Body)
-		if used+n <= budget {
-			full = append(full, d)
-			used += n
-			continue
-		}
-		listed = append(listed, d)
 	}
-	return full, listed
+	if len(missing) > 0 {
+		for _, i := range base.Issues {
+			for _, n := range missing {
+				if strings.Contains(i.Path, strings.TrimSuffix(n, ".md")) {
+					return fmt.Errorf("%s 读不出来：%s", n, i.Error())
+				}
+			}
+		}
+		return fmt.Errorf("找不到规范：%s（用 .ael/specs 下的路径或 id）", strings.Join(missing, ", "))
+	}
+	if asJSON {
+		return printJSON(e.Stdout, map[string]any{"specs": docs})
+	}
+	for i, d := range docs {
+		if i > 0 {
+			fmt.Fprintln(e.Stdout, "\n---")
+		}
+		fmt.Fprintf(e.Stdout, "\n## %s（%s）\n\n%s\n", d.Title, d.Path, strings.TrimSpace(stripTitle(d.Body)))
+	}
+	return nil
 }

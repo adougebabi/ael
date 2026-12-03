@@ -149,6 +149,8 @@ test("switching projects reloads the page", async () => {
   await page.getByLabel("项目", { exact: true }).selectOption("other");
   await expect(page).toHaveURL(/#\/tasks$/);
   await page.goto("/#/inbox");
+  await expect(page.getByRole("note")).toContainText("还没有方向"); // this project never synced a direction
+  await shot("6-inbox-no-direction");
   const card = page.locator(".card", { hasText: "另一个项目的提案" });
   await card.getByRole("button", { name: "审阅" }).click();
   await card.getByRole("button", { name: "批准", exact: true }).click();

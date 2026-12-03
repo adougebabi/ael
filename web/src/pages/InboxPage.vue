@@ -114,6 +114,7 @@ async function dismiss(x: Proposal) {
     </div>
     <div class="wb-header-actions"><a class="button ghost" href="#/tasks"><AppIcon name="list" />全部任务</a></div>
   </header>
+  <div v-if="inbox?.direction_notice" class="wb-banner warn" role="note"><span>{{ inbox.direction_notice }}</span><a class="button small" :href="href('/direction')">去填写方向</a></div>
   <div v-if="error" class="wb-banner error" role="alert"><span>{{ error }}</span><button class="small" @click="error = ''">知道了</button></div>
   <div v-if="flash" class="wb-banner ok" role="status"><span>{{ flash }}</span></div>
   <div v-if="!inbox" class="wb-empty">加载中…</div>

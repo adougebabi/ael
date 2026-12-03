@@ -145,6 +145,26 @@ func TestApplicable(t *testing.T) {
 	}
 }
 
+func TestOverlapsGlob(t *testing.T) {
+	for _, c := range []struct {
+		spec, work string
+		want       bool
+	}{
+		{"core/wake*", "core/wakeup.go", true},
+		{"core/wake*", "core", true},                // work on the directory sees the spec for some of its files
+		{"core/wake*", "core/wake_test/x.go", true}, // a matching directory covers what is below it
+		{"core/wake*", "core/autonomy.go", false},
+		{"core/*.go", "core/sub/x.go", false},
+		{"core/autonomy", "core/autonomy.go", false}, // plain names stay whole segments
+		{"web/*/forms", "web/src/forms/Login.vue", true},
+		{"[", "[", true}, // a malformed pattern still matches itself
+	} {
+		if got := Overlaps([]string{c.spec}, []string{c.work}); got != c.want {
+			t.Errorf("Overlaps(%q, %q) = %v", c.spec, c.work, got)
+		}
+	}
+}
+
 func TestFormatRoundTrip(t *testing.T) {
 	d, err := Parse(".ael/specs/x.md", []byte("---\ntitle: X\npaths: [a]\n---\n\n# X\n\nbody\n"))
 	if err != nil {
@@ -156,6 +176,32 @@ func TestFormatRoundTrip(t *testing.T) {
 	}
 	if again.ID != d.ID || again.Title != "X" || again.Body != d.Body || again.Paths[0] != "a" || again.Status != StatusCurrent {
 		t.Fatalf("round trip: %+v vs %+v", again, d)
+	}
+}
+
+func TestDirectionUnfilled(t *testing.T) {
+	parse := func(body string) *Direction {
+		d, err := Parse(DirectionFile, []byte(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ParseDirection(d)
+	}
+	for body, want := range map[string]bool{
+		"# 方向\n\n## 目标\n- G1 （项目要达成的结果）\n## 近期重点\n- F1 (当前优先做的事)\n## 不做\n- N1 移动端\n": true,
+		"# 方向\n\n## 不做\n- N1 移动端\n":               true, // only exclusions
+		"# 方向\n\n## 近期重点\n- F1\n":                 true,
+		"# 方向\n\n## 近期重点\n- F1 （占位）\n- F2 批量验证\n": false,
+		"# 方向\n\n## 目标\n- G1 规范由人审阅（含决策）\n":       false,
+	} {
+		d := parse(body)
+		if d.Unfilled() != want || (d.Notice() != "") != want {
+			t.Errorf("Unfilled = %v, want %v for\n%s", d.Unfilled(), want, body)
+		}
+	}
+	var none *Direction
+	if !none.Unfilled() || !strings.Contains(none.Notice(), "还没有方向") {
+		t.Error("missing direction")
 	}
 }
 

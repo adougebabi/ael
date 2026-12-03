@@ -232,6 +232,12 @@ func (p *Plan) planKnowledge(root string) error {
 			newID[m.ID] = defaultID(to)
 		}
 	}
+	moved := map[string]string{}
+	for _, r := range recs {
+		if r.item.To != "" {
+			moved[r.item.From] = r.item.To
+		}
+	}
 	// Second pass: render v3 files.
 	for _, r := range recs {
 		if r.item.To == "" {
@@ -239,7 +245,11 @@ func (p *Plan) planKnowledge(root string) error {
 			continue
 		}
 		m := r.meta
-		doc := kb.Doc{Meta: kb.Meta{Title: cleanTitle(m), Summary: m.Summary, Paths: m.Paths}, Body: r.body}
+		body, notes := Relink(r.body, r.item.From, r.item.To, moved, nil)
+		if len(notes) > 0 {
+			r.item.Reason += fmt.Sprintf("；改写 %d 处链接", len(notes))
+		}
+		doc := kb.Doc{Meta: kb.Meta{Title: cleanTitle(m), Summary: m.Summary, Paths: m.Paths}, Body: body}
 		if m.Critical {
 			doc.Paths = nil // v2 critical knowledge applied everywhere
 		}

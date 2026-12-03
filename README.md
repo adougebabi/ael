@@ -56,6 +56,7 @@ git add .ael AGENTS.md CLAUDE.md && git commit -m "chore: connect AEL"
 
 ```sh
 ael context --paths web/src/forms          # 工作规则、方向，以及和这些路径相关的规范
+ael context --spec backend/api              # 展开一条只列出标题的规范
 ael task next --role dev --take             # 领取任务（角色：dispatch / dev / verify）
 ael decide ask --task T-3 --question "…" --option a=方案A --option b=方案B --recommend a --persist
 ael spec propose .ael/specs/web/forms.md --title "补充错误提示位置" --reason "…"
@@ -72,6 +73,7 @@ ael task next --role verify --take && ael task pass T-3   # 或 ael task back T-
 ```sh
 ael inbox
 ael spec review P-3 --approve
+ael spec lint                      # 检查规范：paths、链接、summary、篇幅、迁移残留等
 ael decide D-2 --choice a --reason "…" --persist
 ael task verify T-5 T-6            # 批量通过；--back --note "…" 批量退回
 ael report --since 2026-11-24

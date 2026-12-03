@@ -189,7 +189,7 @@ ael migrate v2 apply --plan /仓库外/目录/plan.json --digest 计划摘要   
 
 执行前会核对：计划未被改动、摘要一致、v2 文件自生成计划后没变、目标位置没有其他内容。中途失败可以重跑。
 
-任务状态映射：execute → ready；verify/deliver → verifying；define、analysis、暂缓、等待确认、被阻塞 → draft（附原因）；completed、cancelled 作为历史导入。v2 的父任务关系在导入后恢复为 v3 的大任务/子任务（父任务不在导出里时才写进目标文字）；反馈来源和最近一次失败写进任务目标文字里。0.3.2 之前迁移的项目，用 `ael migrate v2 link-parents --tasks 导出文件` 补回关系（先预览，加 `--apply` 执行，需要人的 token）。
+任务状态映射：execute → ready；verify/deliver → verifying；define、analysis、暂缓、等待确认、被阻塞 → draft（附原因）；completed、cancelled 作为历史导入。v2 的父任务关系在导入后恢复为 v3 的大任务/子任务（父任务不在导出里时才写进目标文字）；反馈来源和最近一次失败写进任务目标文字里。0.3.2 之前迁移的项目，用 `ael migrate v2 link-parents --tasks 导出文件` 补回关系（先预览，加 `--apply` 执行，需要人的 token）。0.3.3 起迁移会改写规范之间的链接；之前迁移的项目用 `ael migrate v2 relink --plan plan.json` 补改（先预览，加 `--apply` 后每个文件作为一个规范提案提交），再用 `ael spec lint` 找出剩下的迁移残留。
 
 | v2 内容 | v3 去向 |
 |---|---|

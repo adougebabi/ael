@@ -159,6 +159,7 @@ func TestAgentLoop(t *testing.T) {
 	w.write(kb.DirectionFile, testDirection)
 	w.write(".ael/specs/web/forms.md", "---\npaths: [web]\n---\n# 表单\n\n提交时禁用按钮。\n")
 	w.write(".ael/specs/go.md", "---\npaths: [internal]\n---\n# Go\n\n错误要带上下文。\n")
+	w.write("web/src/Form.vue", "<template></template>\n")
 
 	ctx := w.ok("dev", "context", "--paths", "web/src/Form.vue")
 	for _, want := range []string{"AEL 工作规则", "F1 表单体验", "N1 移动端", "提交时禁用按钮", "知识已同步"} {
