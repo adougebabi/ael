@@ -407,8 +407,11 @@ func cmdSpec(e *Env, args []string) error {
 	if len(args) > 0 && args[0] == "review" {
 		return specReview(e, args[1:])
 	}
+	if len(args) > 0 && args[0] == "lint" {
+		return specLint(e, args[1:])
+	}
 	if len(args) == 0 || args[0] != "propose" {
-		return errors.New("usage: ael spec propose PATH [--from FILE] --title TITLE [--reason WHY] [--task ID] [--delete]\n       ael spec review ID (--approve | --reject) [--note TEXT] [--from FILE]")
+		return errors.New("usage: ael spec propose PATH [--from FILE] --title TITLE [--reason WHY] [--task ID] [--delete] [--force]\n       ael spec review ID (--approve | --reject) [--note TEXT] [--from FILE]\n       ael spec lint [PATH...] [--code CODE]")
 	}
 	f := newFlags(e, "spec propose")
 	from := f.String("from", "", "file holding the complete new content (default: PATH as it is in the checkout)")
@@ -416,6 +419,7 @@ func cmdSpec(e *Env, args []string) error {
 	reason := f.String("reason", "", "why the change is needed")
 	taskID := f.String("task", "", "task that found the need")
 	del := f.Bool("delete", false, "propose removing the file")
+	force := f.Bool("force", false, "propose even though the spec check finds errors; the findings go to the reviewer")
 	pos, err := f.parse(args[1:])
 	if err != nil {
 		return err
@@ -449,6 +453,27 @@ func cmdSpec(e *Env, args []string) error {
 			return err
 		}
 		body["content"] = string(raw)
+		findings, err := lintProposal(c.root, rel, raw)
+		if err != nil {
+			return err
+		}
+		if errs, _ := countLevels(findings); errs > 0 && !*force {
+			printFindings(e.Stderr, findings)
+			return fmt.Errorf("%s 有 %d 个规范检查错误，修正后再提交；规范确实先于代码时加 --force，检查结果会附给审阅人", rel, errs)
+		}
+		if len(findings) > 0 {
+			printFindings(e.Stderr, findings)
+			var b strings.Builder
+			b.WriteString(*reason)
+			if *reason != "" {
+				b.WriteString("\n\n")
+			}
+			b.WriteString("规范检查：")
+			for _, fd := range findings {
+				fmt.Fprintf(&b, "\n- [%s] %s：%s", fd.Level, fd.Code, fd.Message)
+			}
+			body["reason"] = b.String()
+		}
 	}
 	var p hub.Proposal
 	if err := c.do("POST", "proposals", body, &p); err != nil {

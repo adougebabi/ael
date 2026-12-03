@@ -63,7 +63,7 @@ func init() {
 		"sync":    {"push .ael knowledge and write approved changes into the checkout", cmdSync},
 		"task":    {"next | list | show | create | take | release | done | pass | back | confirm | cancel | verify", cmdTask},
 		"decide":  {"ask | list | <ID> --choice: raise or answer decisions", cmdDecide},
-		"spec":    {"propose | review: propose a knowledge change, or review one (person)", cmdSpec},
+		"spec":    {"propose | review | lint: propose a knowledge change, review one (person), or check specs", cmdSpec},
 		"inbox":   {"what waits for a person", cmdInbox},
 		"report":  {"make a periodic direction report (person only), or list them", cmdReport},
 		"migrate": {"v2 export-tasks | plan | apply: move an AEL v2 project to v3", cmdMigrate},

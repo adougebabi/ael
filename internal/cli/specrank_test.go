@@ -125,3 +125,34 @@ func TestContextMustReadAndSpec(t *testing.T) {
 		t.Fatalf("unknown spec: %d %s", code, errOut)
 	}
 }
+
+func TestSpecLintAndPropose(t *testing.T) {
+	w := newWorld(t)
+	w.ok("", "init", "--server", w.serverURL, "--project", "demo")
+	w.write("core/autonomy.go", "package core\n")
+	w.write(".ael/specs/ok.md", "---\nsummary: 好的\npaths: [core]\n---\n# 好\n\n规则。\n")
+	w.write(".ael/specs/bad.md", "---\nsummary: 坏的\npaths: [core/autonomy]\n---\n# 坏\n\n见 [旧](legacy-0123456789ab.md)。\n")
+
+	out, _, code := w.run("dev", "", "spec", "lint")
+	if code == 0 || !strings.Contains(out, "PATH_MISSING") || !strings.Contains(out, "core/autonomy*") || !strings.Contains(out, "LINK_BROKEN") || strings.Contains(out, "ok.md") {
+		t.Fatalf("lint (%d):\n%s", code, out)
+	}
+	if out := w.ok("dev", "spec", "lint", ".ael/specs/ok.md"); !strings.Contains(out, "0 个错误") {
+		t.Fatalf("lint one file:\n%s", out)
+	}
+	if ctx := w.ok("dev", "context", "--paths", "core"); !strings.Contains(ctx, "规范检查：2 个错误") {
+		t.Fatalf("sync summary missing:\n%s", ctx)
+	}
+
+	_, errOut, code := w.run("dev", "", "spec", "propose", ".ael/specs/bad.md", "--title", "补规则")
+	if code == 0 || !strings.Contains(errOut, "2 个规范检查错误") {
+		t.Fatalf("propose must refuse errors (%d): %s", code, errOut)
+	}
+	var p struct {
+		Reason string `json:"reason"`
+	}
+	w.okJSON("dev", &p, "spec", "propose", ".ael/specs/bad.md", "--title", "补规则", "--reason", "代码马上就有", "--force")
+	if !strings.HasPrefix(p.Reason, "代码马上就有\n\n规范检查：") || !strings.Contains(p.Reason, "[error] PATH_MISSING") {
+		t.Fatalf("findings go to the reviewer: %q", p.Reason)
+	}
+}

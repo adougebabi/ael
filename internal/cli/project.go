@@ -203,6 +203,25 @@ type SyncResult struct {
 	Written  []string `json:"written"`
 	Stale    []string `json:"stale"`
 	Guidance string   `json:"guidance_version"`
+	// Lint counts spec check findings in the checkout after sync; details
+	// come from `ael spec lint`.
+	Lint *LintCount `json:"lint,omitempty"`
+}
+
+// LintCount summarizes spec check findings.
+type LintCount struct {
+	Errors   int `json:"errors"`
+	Warnings int `json:"warnings"`
+}
+
+// lintSummary never fails sync: a check that cannot run is simply absent.
+func lintSummary(root string) *LintCount {
+	fs, err := lintCheckout(root)
+	if err != nil {
+		return nil
+	}
+	errs, warns := countLevels(fs)
+	return &LintCount{errs, warns}
 }
 
 type applied struct {
@@ -225,6 +244,7 @@ func (c *client) sync() (*SyncResult, error) {
 	}
 	res := &SyncResult{Snapshot: resp.Snapshot, Written: []string{}, Stale: []string{}, Guidance: resp.GuidanceVersion}
 	if len(resp.Pending) == 0 {
+		res.Lint = lintSummary(c.root)
 		return res, nil
 	}
 	var done []applied
@@ -267,6 +287,7 @@ func (c *client) sync() (*SyncResult, error) {
 		return nil, err
 	}
 	res.Snapshot = resp.Snapshot
+	res.Lint = lintSummary(c.root)
 	return res, nil
 }
 
@@ -286,6 +307,9 @@ func (r *SyncResult) print(w io.Writer) {
 	}
 	if len(r.Written) == 0 && len(r.Stale) == 0 {
 		fmt.Fprintln(w, "知识已同步，没有待写入的变更。")
+	}
+	if r.Lint != nil && r.Lint.Errors+r.Lint.Warnings > 0 {
+		fmt.Fprintf(w, "规范检查：%d 个错误，%d 个警告。运行 ael spec lint 查看；修正走 ael spec propose。\n", r.Lint.Errors, r.Lint.Warnings)
 	}
 }
 
