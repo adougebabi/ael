@@ -35,6 +35,9 @@ type Hub struct {
 	// client version people and agents should run (empty: same as Version).
 	Version           string
 	RecommendedClient string
+	// VerifyBacklog caps tasks waiting for agent verification before
+	// developers stop starting new work (0: task.DefaultVerifyBacklog).
+	VerifyBacklog int
 }
 
 const schema = `
@@ -227,5 +230,6 @@ func (h *Hub) project(id string) (*Project, error) {
 func (h *Hub) Board(project string) *task.Board {
 	b := h.Tasks.Project(project)
 	b.Direction = func(ids []string) string { return h.checkDirection(project, ids) }
+	b.VerifyBacklog = h.VerifyBacklog
 	return b
 }

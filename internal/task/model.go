@@ -80,6 +80,13 @@ type Definition struct {
 	// children waits for them; when they are all finished it goes to
 	// verification as a whole. Edit keeps it; SetParent changes it.
 	Parent string `json:"parent,omitempty"`
+	// DependsOn lists tasks that must be done before development starts.
+	// Unlike a parent, a dependency is a separate piece of work.
+	DependsOn []string `json:"depends_on,omitempty"`
+	// VerifyOn names where agent verification has to run, for example
+	// "mac" when it needs a local model. Verifiers that ask for that
+	// place get the task; others do not.
+	VerifyOn string `json:"verify_on,omitempty"`
 }
 
 // Progress counts the children of a task.
@@ -95,6 +102,31 @@ type Brief struct {
 	What  string `json:"what"`
 	How   string `json:"how,omitempty"`
 	Where string `json:"where,omitempty"`
+}
+
+// Check results.
+const (
+	CheckPass = "pass"
+	CheckFail = "fail"
+	CheckSkip = "skip"
+)
+
+// Check is one line of a verification: what was checked and how it went.
+type Check struct {
+	Name   string `json:"name"`
+	Result string `json:"result"`
+	Detail string `json:"detail,omitempty"`
+}
+
+// Verification is what a verifier reports with pass or back, written for the
+// person who later reads it. It is a record, not proof.
+type Verification struct {
+	Pass      bool      `json:"pass"`
+	Checks    []Check   `json:"checks,omitempty"`
+	Uncovered []string  `json:"uncovered,omitempty"`
+	Evidence  []string  `json:"evidence,omitempty"`
+	By        Actor     `json:"by"`
+	At        time.Time `json:"at"`
 }
 
 // Claim marks who currently holds a task. It simply expires; there are no
@@ -114,15 +146,19 @@ type Task struct {
 	DraftReason string `json:"draft_reason,omitempty"`
 	Claim       *Claim `json:"claim,omitempty"`
 	// ResumeTo is where the task continues after its open decisions are made.
-	ResumeTo  Status     `json:"resume_to,omitempty"`
-	Bounces   int        `json:"bounces"`
-	Summary   string     `json:"summary,omitempty"`
-	Commits   []string   `json:"commits,omitempty"`
-	Brief     *Brief     `json:"brief,omitempty"`
-	CreatedBy Actor      `json:"created_by"`
-	CreatedAt time.Time  `json:"created_at"`
-	UpdatedAt time.Time  `json:"updated_at"`
-	DoneAt    *time.Time `json:"done_at,omitempty"`
+	ResumeTo Status   `json:"resume_to,omitempty"`
+	Bounces  int      `json:"bounces"`
+	Summary  string   `json:"summary,omitempty"`
+	Commits  []string `json:"commits,omitempty"`
+	// Branch is where the commits live, so a verifier can fetch them.
+	Branch string `json:"branch,omitempty"`
+	Brief  *Brief `json:"brief,omitempty"`
+	// Verification is the latest result an agent verifier reported.
+	Verification *Verification `json:"verification,omitempty"`
+	CreatedBy    Actor         `json:"created_by"`
+	CreatedAt    time.Time     `json:"created_at"`
+	UpdatedAt    time.Time     `json:"updated_at"`
+	DoneAt       *time.Time    `json:"done_at,omitempty"`
 	// Children is filled when the task is read; it is not stored.
 	Children *Progress `json:"children,omitempty"`
 }

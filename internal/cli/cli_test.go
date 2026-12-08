@@ -336,7 +336,7 @@ func TestContextBudget(t *testing.T) {
 		t.Fatalf("closest specs first within budget: %+v / %+v", ids(out.Specs), ids(out.Listed))
 	}
 	text := w.ok("dev", "context", "--paths", "web/src/forms/Login.vue", "--budget", "4000")
-	if !strings.Contains(text, "全文 1 条") || !strings.Contains(text, "web.md") || len(text) > 14000 { // guidance plus one spec within the budget
+	if !strings.Contains(text, "全文 1 条") || !strings.Contains(text, "web.md") || len(text) > 15000 { // guidance (~3.7 KB) plus one spec within the budget
 		t.Fatalf("listed specs only show title and path (%d bytes)", len(text))
 	}
 }
@@ -384,5 +384,63 @@ func TestMigrateLinkParents(t *testing.T) {
 	}
 	if out := w.ok("person", "migrate", "v2", "link-parents", "--tasks", export); !strings.Contains(out, "已存在 2 条") {
 		t.Fatalf("re-run: %s", out)
+	}
+}
+
+// TestPMRails drives the pieces a dispatcher and a remote verifier rely on:
+// dependencies, a verification place, the dispatch overview and checks
+// reported from a script's JSON.
+func TestPMRails(t *testing.T) {
+	w := newWorld(t)
+	w.ok("", "init", "--server", w.serverURL, "--project", "demo")
+	w.write(kb.DirectionFile, testDirection)
+	w.ok("dev", "sync")
+
+	var api, page task.Task
+	w.okJSON("dev", &api, "task", "create", "--title", "聊天接口", "--direction", "F1", "--verify-on", "mac")
+	w.okJSON("dev", &page, "task", "create", "--title", "聊天页面", "--direction", "F1", "--depends", api.ID, "--priority", "9")
+	if page.DependsOn[0] != api.ID || api.VerifyOn != "mac" {
+		t.Fatalf("created: %+v %+v", api, page)
+	}
+
+	var got task.Task
+	w.okJSON("dev", &got, "task", "next", "--role", "dev", "--take")
+	if got.ID != api.ID {
+		t.Fatalf("the page waits for the interface: %+v", got)
+	}
+	_, errs, code := w.run("dev", "", "task", "done", api.ID, "--summary", "接口好了")
+	if code == 0 || !strings.Contains(errs, "commit is required") {
+		t.Fatalf("done without a commit: %d %s", code, errs)
+	}
+	w.ok("dev", "task", "done", api.ID, "--summary", "接口好了", "--commit", "abc123", "--branch", "ael/"+api.ID)
+
+	if out := w.ok("verifier", "task", "next", "--role", "verify"); !strings.Contains(out, "没有可做的任务") {
+		t.Fatalf("a verifier elsewhere does not get the mac task: %s", out)
+	}
+	dispatch := w.ok("dev", "task", "next", "--role", "dispatch")
+	for _, want := range []string{"待验证 1 / 上限 5", "需在 mac 验证 1 个", "等依赖", page.ID} {
+		if !strings.Contains(dispatch, want) {
+			t.Fatalf("dispatch misses %q:\n%s", want, dispatch)
+		}
+	}
+
+	w.okJSON("verifier", &got, "task", "next", "--role", "verify", "--on", "mac", "--take")
+	if got.ID != api.ID || got.Branch != "ael/"+api.ID {
+		t.Fatalf("mac verifier takes it: %+v", got)
+	}
+	w.write("report.json", `{"checks":[{"name":"L01 初始化","result":"pass"},{"name":"L02 回复","result":"fail","detail":"超时"}],"uncovered":["真机"],"evidence":["run/L02.json"]}`)
+	_, errs, code = w.run("verifier", "", "task", "pass", api.ID, "--checks-file", "report.json")
+	if code == 0 || !strings.Contains(errs, "send the task back") {
+		t.Fatalf("a failed check cannot pass: %s", errs)
+	}
+	w.ok("verifier", "task", "back", api.ID, "--reason", "L02 超时", "--checks-file", "report.json", "--check", "skip|L03 动态|模型没起")
+	show := w.ok("dev", "task", "show", api.ID)
+	for _, want := range []string{"验证结果：退回", "[失败] L02 回复：超时", "[跳过] L03 动态", "[未验证] 真机", "证据：run/L02.json", "分支：ael/" + api.ID} {
+		if !strings.Contains(show, want) {
+			t.Fatalf("show misses %q:\n%s", want, show)
+		}
+	}
+	if out := w.ok("dev", "task", "next", "--role", "dispatch"); !strings.Contains(out, "L02 超时") {
+		t.Fatalf("dispatch shows the rework reason:\n%s", out)
 	}
 }

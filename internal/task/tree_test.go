@@ -27,14 +27,14 @@ func TestSplitWaitsForChildrenThenVerifiesAsWhole(t *testing.T) {
 
 	// Finish the children: one through agent verification, one directly.
 	must(b.Take(c1.ID, dev, RoleDev, 0))
-	must(b.Done(c1.ID, dev, "做完了", nil, nil))
+	must(b.Done(c1.ID, dev, "做完了", []string{"c1"}, nil))
 	if p := must(b.Get(parent.ID)); p.Status != Ready {
 		t.Fatalf("parent moved early: %s", p.Status)
 	}
 	must(b.Take(c1.ID, verifier, RoleVerify, 0))
 	must(b.Pass(c1.ID, verifier, "", nil))
 	must(b.Take(c2.ID, dev, RoleDev, 0))
-	must(b.Done(c2.ID, dev, "做完了", nil, nil))
+	must(b.Done(c2.ID, dev, "做完了", []string{"c1"}, nil))
 
 	p = must(b.Get(parent.ID))
 	if p.Status != Verifying || p.Children.Done != 2 || p.Children.Open != 0 {
@@ -72,7 +72,7 @@ func TestNestedChildrenRollUpLevelByLevel(t *testing.T) {
 	mid := must(b.Create(Definition{Title: "中层", Parent: top.ID}, human, false))
 	leaf := must(b.Create(Definition{Title: "叶子", Parent: mid.ID, Verify: VerifyNone}, human, false))
 	must(b.Take(leaf.ID, dev, RoleDev, 0))
-	must(b.Done(leaf.ID, dev, "ok", nil, nil))
+	must(b.Done(leaf.ID, dev, "ok", []string{"c1"}, nil))
 	if s := must(b.Get(mid.ID)).Status; s != Verifying {
 		t.Fatalf("mid: %s", s)
 	}
@@ -109,7 +109,7 @@ func TestParentRules(t *testing.T) {
 	// and that changes no states.
 	old := must(b.Create(Definition{Title: "旧", Verify: VerifyNone}, human, false))
 	must(b.Take(old.ID, dev, RoleDev, 0))
-	must(b.Done(old.ID, dev, "ok", nil, nil))
+	must(b.Done(old.ID, dev, "ok", []string{"c1"}, nil))
 	if x := must(b.SetParent(old.ID, a.ID, human)); x.Parent != a.ID || x.Status != Done {
 		t.Fatalf("set parent: %+v", x)
 	}
@@ -148,7 +148,7 @@ func TestParentWaitingElsewhereStillRollsUp(t *testing.T) {
 	draft := must(b.Create(Definition{Title: "草稿大任务"}, human, true))
 	c := must(b.Create(Definition{Title: "子", Parent: draft.ID, Verify: VerifyNone}, human, false))
 	must(b.Take(c.ID, dev, RoleDev, 0))
-	must(b.Done(c.ID, dev, "ok", nil, nil))
+	must(b.Done(c.ID, dev, "ok", []string{"c1"}, nil))
 	if s := must(b.Get(draft.ID)).Status; s != Draft {
 		t.Fatalf("draft must wait for a person: %s", s)
 	}
@@ -162,7 +162,7 @@ func TestSetParentKeepsStatesConsistent(t *testing.T) {
 	b, _ := newBoard(t)
 	finished := must(b.Create(Definition{Title: "已完成的大任务", Verify: VerifyNone}, human, false))
 	must(b.Take(finished.ID, dev, RoleDev, 0))
-	must(b.Done(finished.ID, dev, "ok", nil, nil))
+	must(b.Done(finished.ID, dev, "ok", []string{"c1"}, nil))
 	open := must(b.Create(Definition{Title: "未结束"}, human, false))
 	_, err := b.SetParent(open.ID, finished.ID, human)
 	wantCode(t, err, ErrState)
@@ -172,7 +172,7 @@ func TestSetParentKeepsStatesConsistent(t *testing.T) {
 	done := must(b.Create(Definition{Title: "做完的", Parent: p.ID, Verify: VerifyNone}, human, false))
 	stray := must(b.Create(Definition{Title: "放错了", Parent: p.ID}, human, false))
 	must(b.Take(done.ID, dev, RoleDev, 0))
-	must(b.Done(done.ID, dev, "ok", nil, nil))
+	must(b.Done(done.ID, dev, "ok", []string{"c1"}, nil))
 	must(b.SetParent(stray.ID, "", human))
 	if s := must(b.Get(p.ID)).Status; s != Verifying {
 		t.Fatalf("old parent: %s", s)

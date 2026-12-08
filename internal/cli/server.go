@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -23,6 +24,15 @@ import (
 
 // Dashboard is the built dashboard, set by the main package; nil serves the API only.
 var Dashboard fs.FS
+
+// envInt reads a whole number from the environment; 0 when unset or invalid.
+func envInt(e *Env, key string) int {
+	n, err := strconv.Atoi(strings.TrimSpace(e.Getenv(key)))
+	if err != nil {
+		return 0
+	}
+	return n
+}
 
 func cmdServer(e *Env, args []string) error {
 	if len(args) == 0 {
@@ -45,6 +55,7 @@ func cmdServer(e *Env, args []string) error {
 	kind := f.String("kind", hub.TokenAgent, "token: agent or human")
 	user := f.String("user", "", "token: the person issuing it (human tokens act as this person)")
 	recommend := f.String("recommend-client", "", "start: client version to recommend (default: this server's version)")
+	backlog := f.Int("verify-backlog", envInt(e, "AEL_VERIFY_BACKLOG"), "start: tasks waiting for agent verification before developers stop starting new work (or AEL_VERIFY_BACKLOG; default 5)")
 	pos, err := f.parse(args)
 	if err != nil {
 		return err
@@ -63,7 +74,7 @@ func cmdServer(e *Env, args []string) error {
 	defer h.Close()
 	switch sub {
 	case "start":
-		h.Version, h.RecommendedClient = Version, *recommend
+		h.Version, h.RecommendedClient, h.VerifyBacklog = Version, *recommend, *backlog
 		return serve(e, h, *addr)
 	case "user":
 		if len(pos) != 1 {
