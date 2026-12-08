@@ -51,7 +51,11 @@ export default async function setup() {
     await call(dev, "POST", `tasks/${t.id}/take`, { role: "dev" });
     await call(dev, "POST", `tasks/${t.id}/done`, { summary: "加了错误提示；单测通过", commits: ["abc123"] });
     await call(verifier, "POST", `tasks/${t.id}/take`, { role: "verify" });
-    await call(verifier, "POST", `tasks/${t.id}/pass`, { brief: { what: "错误提示的位置", how: "空提交表单", where: "/login" } });
+    await call(verifier, "POST", `tasks/${t.id}/pass`, {
+      brief: { what: "错误提示的位置", how: "空提交表单", where: "/login" },
+      checks: [{ name: "空提交显示错误", result: "pass" }, { name: "手机宽度", result: "skip", detail: "没有设备" }],
+      uncovered: ["读屏软件"], evidence: ["reports/forms.json"],
+    });
   }
   // A task waiting on a decision, and a draft that does not fit the direction.
   const t = await call(dev, "POST", "tasks", { title: "表单校验时机", direction: ["F1"] });

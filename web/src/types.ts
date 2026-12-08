@@ -6,12 +6,15 @@ export interface Brief { what: string; how?: string; where?: string }
 export interface Definition {
   title: string; goal?: string; acceptance?: string[]; direction?: string[]; paths?: string[];
   priority?: number; verify?: string; human_verify?: boolean; origin?: string; ref?: string; parent?: string;
+  depends_on?: string[]; verify_on?: string;
 }
+export interface Check { name: string; result: "pass" | "fail" | "skip"; detail?: string }
+export interface Verification { pass: boolean; checks?: Check[]; uncovered?: string[]; evidence?: string[]; by: Actor; at: string }
 export interface Progress { total: number; open: number; done: number; cancelled: number }
 export interface Task {
   id: string; definition: Definition; status: Status; draft_reason?: string;
   claim?: { actor: Actor; role: string; until: string }; resume_to?: string; bounces: number;
-  summary?: string; commits?: string[]; brief?: Brief; created_by: Actor; created_at: string; updated_at: string; done_at?: string;
+  summary?: string; commits?: string[]; branch?: string; brief?: Brief; verification?: Verification; created_by: Actor; created_at: string; updated_at: string; done_at?: string;
   children?: Progress;
 }
 export interface TaskEvent { seq: number; at: string; actor: Actor; kind: string; from?: Status; to?: Status; note?: string; commits?: string[] }

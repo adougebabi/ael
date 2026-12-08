@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import VerificationTable from "../components/VerificationTable.vue";
 import { computed, inject, onMounted, reactive, ref } from "vue";
 import { api, explain, p } from "../api";
 import { href } from "../router";
@@ -186,6 +187,7 @@ async function dismiss(x: Proposal) {
               <div v-if="t.brief.where"><strong>看哪里：</strong>{{ t.brief.where }}</div>
             </div>
             <div v-if="t.definition.acceptance?.length" class="small"><span class="muted">验收条件：</span>{{ t.definition.acceptance.join("；") }}</div>
+            <VerificationTable v-if="t.verification" :v="t.verification" compact />
             <div v-if="t.summary" class="small pre"><span class="muted">开发总结：</span>{{ t.summary }}</div>
             <div v-if="t.commits?.length" class="small muted">提交：<code v-for="c in t.commits" :key="c" style="margin-right:6px">{{ c }}</code></div>
             <input v-model="notes[t.id]" style="width:100%" placeholder="这一项的说明（退回时写明问题）" :aria-label="t.id + ' 的说明'" />
