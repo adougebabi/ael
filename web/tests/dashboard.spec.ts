@@ -45,6 +45,10 @@ test("decide and persist", async () => {
 test("verify two tasks in one batch", async () => {
   await expect(page.locator(".wb-section-header", { has: page.locator("#h-ver") })).toContainText("2");
   await expect(page.getByText("空提交表单").first()).toBeVisible();
+  const report = page.locator(".card", { hasText: "登录表单错误提示" }).locator("table");
+  await expect(report.locator("tr", { hasText: "空提交显示错误" })).toContainText("通过");
+  await expect(report.locator("tr", { hasText: "手机宽度" })).toContainText("跳过手机宽度没有设备");
+  await expect(page.locator(".card", { hasText: "登录表单错误提示" })).toContainText("未验证 读屏软件");
   await page.locator("section", { has: page.locator("#h-ver") }).getByLabel("全选").check();
   await page.getByRole("button", { name: /通过所选 2/ }).click();
   await expect(page.getByRole("status")).toContainText("2 项已通过");

@@ -367,14 +367,19 @@ func (h *Hub) editTask(_ http.ResponseWriter, r *http.Request, p *Principal) (an
 
 func (h *Hub) taskAction(_ http.ResponseWriter, r *http.Request, p *Principal) (any, error) {
 	var in struct {
-		Role        task.Role   `json:"role"`
-		HoldSeconds int         `json:"hold_seconds"`
-		Note        string      `json:"note"`
-		Reason      string      `json:"reason"`
-		Summary     string      `json:"summary"`
-		Commits     []string    `json:"commits"`
-		Brief       *task.Brief `json:"brief"`
-		Parent      string      `json:"parent"`
+		Role        task.Role    `json:"role"`
+		HoldSeconds int          `json:"hold_seconds"`
+		Note        string       `json:"note"`
+		Reason      string       `json:"reason"`
+		Summary     string       `json:"summary"`
+		Commits     []string     `json:"commits"`
+		Branch      string       `json:"branch"`
+		NoCommit    bool         `json:"no_commit"`
+		Brief       *task.Brief  `json:"brief"`
+		Parent      string       `json:"parent"`
+		Checks      []task.Check `json:"checks"`
+		Uncovered   []string     `json:"uncovered"`
+		Evidence    []string     `json:"evidence"`
 	}
 	if err := decode(r, &in, maxBody); err != nil {
 		return nil, err
@@ -386,11 +391,11 @@ func (h *Hub) taskAction(_ http.ResponseWriter, r *http.Request, p *Principal) (
 	case "release":
 		return b.Release(id, a, in.Note)
 	case "done":
-		return b.Done(id, a, in.Summary, in.Commits, in.Brief)
+		return b.DoneWith(id, a, task.Finish{Summary: in.Summary, Commits: in.Commits, Branch: in.Branch, NoCommit: in.NoCommit, Brief: in.Brief})
 	case "pass":
-		return b.Pass(id, a, in.Note, in.Brief)
+		return b.PassWith(id, a, task.Verdict{Note: in.Note, Brief: in.Brief, Checks: in.Checks, Uncovered: in.Uncovered, Evidence: in.Evidence})
 	case "back":
-		return b.Back(id, a, in.Reason)
+		return b.BackWith(id, a, in.Reason, task.Verdict{Checks: in.Checks, Uncovered: in.Uncovered, Evidence: in.Evidence})
 	case "confirm":
 		return b.Confirm(id, a, in.Note)
 	case "cancel":
@@ -402,8 +407,13 @@ func (h *Hub) taskAction(_ http.ResponseWriter, r *http.Request, p *Principal) (
 }
 
 func (h *Hub) next(_ http.ResponseWriter, r *http.Request, p *Principal) (any, error) {
-	t, err := h.Board(r.PathValue("p")).Next(p.Actor, task.Role(r.URL.Query().Get("role")))
-	return map[string]any{"task": t}, err
+	b, q := h.Board(r.PathValue("p")), r.URL.Query()
+	if task.Role(q.Get("role")) == task.RoleDispatch {
+		o, err := b.Dispatch()
+		return map[string]any{"dispatch": o}, err
+	}
+	res, err := b.NextFor(p.Actor, task.Role(q.Get("role")), q.Get("on"))
+	return res, err
 }
 
 func (h *Hub) reviews(_ http.ResponseWriter, r *http.Request, p *Principal) (any, error) {

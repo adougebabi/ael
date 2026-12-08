@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -21,7 +22,8 @@ func cmdTask(e *Env, args []string) error {
 	}
 	sub, args := args[0], args[1:]
 	f := newFlags(e, "task "+sub)
-	role := f.String("role", "", "dev or verify")
+	role := f.String("role", "", "dev, verify or dispatch")
+	on := f.String("on", "", "next --role verify: where this verifier runs, for example mac; it also gets tasks that must be verified there")
 	hold := f.Duration("hold", 0, "how long to hold the task (default 2h)")
 	take := f.Bool("take", false, "take the task next returns")
 	note := f.String("note", "", "short note")
@@ -29,6 +31,18 @@ func cmdTask(e *Env, args []string) error {
 	summary := f.String("summary", "", "what changed, how it was checked, what is missing")
 	commits := list{}
 	f.Var(&commits, "commit", "commit ids (comma separated or repeated)")
+	branch := f.String("branch", "", "done: the branch the commits are pushed to")
+	noCommit := f.Bool("no-commit", false, "done: the task changed no files, so there is no commit")
+	checks := repeat{}
+	f.Var(&checks, "check", "pass/back: RESULT|WHAT[|DETAIL], RESULT is pass, fail or skip (repeat)")
+	checksFile := f.String("checks-file", "", "pass/back: JSON from a verification script: [{name,result,detail}] or {checks,uncovered,evidence}")
+	uncovered := repeat{}
+	f.Var(&uncovered, "uncovered", "pass/back: something that was not verified (repeat)")
+	evidence := repeat{}
+	f.Var(&evidence, "evidence", "pass/back: where a person can look: report path, screenshot, log (repeat)")
+	depends := list{}
+	f.Var(&depends, "depends", "create: tasks that must be done first")
+	verifyOn := f.String("verify-on", "", "create: where agent verification must run, for example mac")
 	what := f.String("what", "", "brief for a person: what to verify")
 	how := f.String("how", "", "brief for a person: how to verify")
 	where := f.String("where", "", "brief for a person: where to look")
@@ -97,18 +111,62 @@ func cmdTask(e *Env, args []string) error {
 		}
 		return show(&t)
 	}
+	verdict := func() (map[string]any, error) {
+		v := map[string]any{"uncovered": []string(uncovered), "evidence": []string(evidence)}
+		cs := []task.Check{}
+		for _, raw := range checks {
+			parts := strings.SplitN(raw, "|", 3)
+			if len(parts) < 2 {
+				return nil, fmt.Errorf("check %q must be RESULT|WHAT[|DETAIL]", raw)
+			}
+			c := task.Check{Result: parts[0], Name: parts[1]}
+			if len(parts) == 3 {
+				c.Detail = parts[2]
+			}
+			cs = append(cs, c)
+		}
+		if *checksFile != "" {
+			path := *checksFile
+			if !filepath.IsAbs(path) {
+				path = filepath.Join(e.Dir, path)
+			}
+			file, err := readChecks(path)
+			if err != nil {
+				return nil, err
+			}
+			cs = append(cs, file.Checks...)
+			v["uncovered"] = append([]string(uncovered), file.Uncovered...)
+			v["evidence"] = append([]string(evidence), file.Evidence...)
+		}
+		v["checks"] = cs
+		return v, nil
+	}
 	switch sub {
 	case "next":
 		if *role == "" {
-			return errors.New("task next needs --role dev or --role verify")
+			return errors.New("task next needs --role dev, verify or dispatch")
 		}
-		var out struct{ Task *task.Task }
-		if err := c.do("GET", "next?role="+url.QueryEscape(*role), nil, &out); err != nil {
+		if *role == string(task.RoleDispatch) {
+			var out struct{ Dispatch *task.Overview }
+			if err := c.do("GET", "next?role=dispatch", nil, &out); err != nil {
+				return err
+			}
+			if f.json {
+				return printJSON(e.Stdout, out.Dispatch)
+			}
+			printOverview(e.Stdout, out.Dispatch)
+			return nil
+		}
+		var out task.NextResult
+		if err := c.do("GET", "next?role="+url.QueryEscape(*role)+"&on="+url.QueryEscape(*on), nil, &out); err != nil {
 			return err
 		}
 		if out.Task != nil && *take {
 			id = out.Task.ID
 			return action("take", map[string]any{"role": *role, "hold_seconds": int(hold.Seconds())})
+		}
+		if out.Task == nil && out.Note != "" && !f.json {
+			fmt.Fprintln(e.Stdout, out.Note)
 		}
 		return show(out.Task)
 	case "list":
@@ -176,7 +234,7 @@ func cmdTask(e *Env, args []string) error {
 		}
 		return nil
 	case "create":
-		def := task.Definition{Title: *title, Goal: *goal, Acceptance: accept, Direction: direction, Paths: paths, Priority: *priority, Verify: *verify, HumanVerify: *humanVerify, Origin: *origin, Parent: *parent}
+		def := task.Definition{Title: *title, Goal: *goal, Acceptance: accept, Direction: direction, Paths: paths, Priority: *priority, Verify: *verify, HumanVerify: *humanVerify, Origin: *origin, Parent: *parent, DependsOn: depends, VerifyOn: *verifyOn}
 		var t task.Task
 		if err := c.do("POST", "tasks", struct {
 			task.Definition
@@ -193,11 +251,18 @@ func cmdTask(e *Env, args []string) error {
 	case "release":
 		return action("release", map[string]any{"note": *note})
 	case "done":
-		return action("done", map[string]any{"summary": *summary, "commits": []string(commits), "brief": brief()})
-	case "pass":
-		return action("pass", map[string]any{"note": *note, "brief": brief()})
-	case "back":
-		return action("back", map[string]any{"reason": *reason})
+		return action("done", map[string]any{"summary": *summary, "commits": []string(commits), "branch": *branch, "no_commit": *noCommit, "brief": brief()})
+	case "pass", "back":
+		body, err := verdict()
+		if err != nil {
+			return err
+		}
+		if sub == "pass" {
+			body["note"], body["brief"] = *note, brief()
+		} else {
+			body["reason"] = *reason
+		}
+		return action(sub, body)
 	case "confirm":
 		return action("confirm", map[string]any{"note": *note})
 	case "cancel":
@@ -288,9 +353,32 @@ func printTask(w io.Writer, t *task.Task) {
 		field("退回次数", fmt.Sprint(t.Bounces))
 	}
 	field("最近总结", t.Summary)
+	field("依赖", strings.Join(t.DependsOn, ", "))
+	field("验证位置", t.VerifyOn)
 	field("提交", strings.Join(t.Commits, ", "))
+	field("分支", t.Branch)
 	if t.Brief != nil {
 		field("验证说明", strings.TrimSpace(strings.Join([]string{t.Brief.What, t.Brief.How, t.Brief.Where}, " / ")))
+	}
+	if v := t.Verification; v != nil {
+		verdict := "退回"
+		if v.Pass {
+			verdict = "通过"
+		}
+		fmt.Fprintf(w, "  验证结果：%s（%s，%s）\n", verdict, v.By.Name, v.At.Local().Format("01-02 15:04"))
+		for _, c := range v.Checks {
+			line := fmt.Sprintf("    [%s] %s", checkText[c.Result], c.Name)
+			if c.Detail != "" {
+				line += "：" + c.Detail
+			}
+			fmt.Fprintln(w, line)
+		}
+		for _, u := range v.Uncovered {
+			fmt.Fprintf(w, "    [未验证] %s\n", u)
+		}
+		for _, x := range v.Evidence {
+			fmt.Fprintf(w, "    证据：%s\n", x)
+		}
 	}
 	if t.Claim != nil {
 		field("持有", fmt.Sprintf("%s（%s，至 %s）", t.Claim.Actor.Name, t.Claim.Role, t.Claim.Until.Local().Format("15:04")))
@@ -672,4 +760,82 @@ func specReview(e *Env, args []string) error {
 	}
 	fmt.Fprintf(e.Stdout, "%s → %s\n", p.ID, p.Status)
 	return nil
+}
+
+var checkText = map[string]string{task.CheckPass: "通过", task.CheckFail: "失败", task.CheckSkip: "跳过"}
+
+type checksFile struct {
+	Checks    []task.Check `json:"checks"`
+	Uncovered []string     `json:"uncovered"`
+	Evidence  []string     `json:"evidence"`
+}
+
+// readChecks reads the JSON a verification script wrote: either a list of
+// checks or an object with checks, uncovered and evidence.
+func readChecks(path string) (checksFile, error) {
+	var out checksFile
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return out, err
+	}
+	trimmed := strings.TrimSpace(string(data))
+	if strings.HasPrefix(trimmed, "[") {
+		err = json.Unmarshal(data, &out.Checks)
+	} else {
+		err = json.Unmarshal(data, &out)
+	}
+	if err != nil {
+		return out, fmt.Errorf("%s: %w", path, err)
+	}
+	return out, nil
+}
+
+func printOverview(w io.Writer, o *task.Overview) {
+	order := []task.Status{task.Draft, task.Ready, task.Developing, task.Verifying, task.HumanVerify, task.WaitingDecision}
+	parts := []string{}
+	for _, s := range order {
+		if n := o.Counts[s]; n > 0 {
+			parts = append(parts, fmt.Sprintf("%s %d", statusText[s], n))
+		}
+	}
+	if len(parts) == 0 {
+		parts = append(parts, "没有进行中的任务")
+	}
+	fmt.Fprintln(w, "现状："+strings.Join(parts, "，"))
+	line := fmt.Sprintf("待验证 %d / 上限 %d", o.Verifying, o.VerifyBacklog)
+	for place, n := range o.VerifyOn {
+		line += fmt.Sprintf("（其中需在 %s 验证 %d 个）", place, n)
+	}
+	if o.Paused {
+		line += "：已暂停开始新任务"
+	}
+	fmt.Fprintln(w, line)
+	if len(o.Rework) > 0 {
+		fmt.Fprintln(w, "被退回，待返工：")
+		for _, r := range o.Rework {
+			fmt.Fprintf(w, "  %s（第 %d 次退回）：%s\n", taskLine(r.Task), r.Task.Bounces, r.Reason)
+		}
+	}
+	if len(o.Blocked) > 0 {
+		fmt.Fprintln(w, "等依赖：")
+		for _, bl := range o.Blocked {
+			s := fmt.Sprintf("  %s ← 等 %s", taskLine(bl.Task), strings.Join(bl.Waiting, ", "))
+			if len(bl.Stuck) > 0 {
+				s += "（" + strings.Join(bl.Stuck, ", ") + " 已取消或不存在）"
+			}
+			fmt.Fprintln(w, s)
+		}
+	}
+	if len(o.Stale) > 0 {
+		fmt.Fprintln(w, "开发中但领取已过期：")
+		for _, t := range o.Stale {
+			fmt.Fprintln(w, "  "+taskLine(t))
+		}
+	}
+	if len(o.Advice) > 0 {
+		fmt.Fprintln(w, "建议：")
+		for _, a := range o.Advice {
+			fmt.Fprintln(w, "  - "+a)
+		}
+	}
 }

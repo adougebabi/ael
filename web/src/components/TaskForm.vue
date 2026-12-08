@@ -14,6 +14,8 @@ const paths = ref((d.paths || []).join(", "));
 const priority = ref(d.priority || 0);
 const humanVerify = ref(!!d.human_verify);
 const verifyNone = ref(d.verify === "none");
+const dependsOn = ref((d.depends_on || []).join(", "));
+const verifyOn = ref(d.verify_on || "");
 const reason = ref("");
 const split = (s: string, sep: RegExp) => s.split(sep).map((x) => x.trim()).filter(Boolean);
 function submit() {
@@ -21,6 +23,7 @@ function submit() {
     ...d, title: title.value.trim(), goal: goal.value.trim(), acceptance: split(acceptance.value, /\n/),
     direction: direction.value, paths: split(paths.value, /[,，\s]+/), priority: Number(priority.value) || 0,
     human_verify: humanVerify.value, verify: verifyNone.value ? "none" : "agent",
+    depends_on: split(dependsOn.value, /[,，\s]+/), verify_on: verifyOn.value.trim(),
   }, reason.value);
 }
 </script>
@@ -38,6 +41,10 @@ function submit() {
     <div class="row">
       <label class="field grow"><span>涉及路径（逗号分隔，用于匹配规范）</span><input v-model="paths" placeholder="web/src/forms, internal/hub" /></label>
       <label class="field" style="width:120px"><span>优先级</span><input v-model="priority" type="number" /></label>
+    </div>
+    <div class="row">
+      <label class="field grow"><span>依赖（这些任务完成后才能开始，逗号分隔）</span><input v-model="dependsOn" placeholder="T-3, T-5" /></label>
+      <label class="field" style="width:160px"><span>验证位置</span><input v-model="verifyOn" placeholder="例如 mac" /></label>
     </div>
     <div class="row">
       <label class="row"><input v-model="humanVerify" type="checkbox" />需要人工验证</label>

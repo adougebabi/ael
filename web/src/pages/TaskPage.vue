@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import VerificationTable from "../components/VerificationTable.vue";
 import { computed, onMounted, ref } from "vue";
 import { api, explain, p } from "../api";
 import { go, href, route } from "../router";
@@ -142,11 +143,12 @@ const situation = computed(() => {
               <p v-else class="muted" style="margin:6px 0 0">（未填写）</p>
             </div>
           </section>
-          <section v-if="task.summary || task.commits?.length || task.brief" class="wb-content-section">
+          <section v-if="task.summary || task.commits?.length || task.brief || task.verification" class="wb-content-section">
             <div class="wb-section-header"><h2>最近的结果</h2></div>
             <div class="card">
               <p v-if="task.summary" class="pre" style="margin:0 0 10px">{{ task.summary }}</p>
-              <p v-if="task.commits?.length" class="small" style="margin:0 0 10px">提交：<code v-for="c in task.commits" :key="c" style="margin-right:6px">{{ c }}</code></p>
+              <p v-if="task.commits?.length" class="small" style="margin:0 0 10px">提交：<code v-for="c in task.commits" :key="c" style="margin-right:6px">{{ c }}</code><span v-if="task.branch">分支 <code>{{ task.branch }}</code></span></p>
+              <VerificationTable v-if="task.verification" :v="task.verification" style="margin-bottom:10px" />
               <div v-if="task.brief" class="wb-brief"><div><strong>验什么：</strong>{{ task.brief.what }}</div><div v-if="task.brief.how"><strong>怎么验：</strong>{{ task.brief.how }}</div><div v-if="task.brief.where"><strong>看哪里：</strong>{{ task.brief.where }}</div></div>
             </div>
           </section>
@@ -175,12 +177,14 @@ const situation = computed(() => {
           <div class="wb-aside-fact">创建<strong>{{ task.created_by.name }} · {{ when(task.created_at) }}</strong></div>
           <div v-if="task.definition.priority" class="wb-aside-fact">优先级<strong>{{ task.definition.priority }}</strong></div>
           <div class="wb-aside-fact">Agent 验证<strong>{{ task.definition.verify === "none" ? "不需要" : "需要" }}</strong></div>
+          <div v-if="task.definition.verify_on" class="wb-aside-fact">验证位置<strong>{{ task.definition.verify_on }}</strong></div>
           <div v-if="task.definition.ref" class="wb-aside-fact">外部标识<strong>{{ task.definition.ref }}</strong></div>
         </div>
-        <div v-if="parent || task.definition.origin" class="wb-aside-block">
+        <div v-if="parent || task.definition.origin || task.definition.depends_on?.length" class="wb-aside-block">
           <div class="wb-aside-title">关联任务</div>
           <a v-if="parent" class="wb-aside-link" :href="href('/tasks/' + parent.id)"><AppIcon name="branch" />上级：{{ parent.id }} {{ parent.definition.title }}</a>
           <a v-if="task.definition.origin" class="wb-aside-link" :href="href('/tasks/' + task.definition.origin)"><AppIcon name="link" />来源：{{ task.definition.origin }}</a>
+          <a v-for="dep in task.definition.depends_on || []" :key="dep" class="wb-aside-link" :href="href('/tasks/' + dep)"><AppIcon name="link" />依赖：{{ dep }}</a>
         </div>
         <div class="wb-aside-block">
           <div class="wb-aside-title">涉及路径</div>

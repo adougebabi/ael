@@ -114,7 +114,7 @@ func TestLoop(t *testing.T) {
 	}
 
 	must(b.Take(tk.ID, dev, RoleDev, time.Hour))
-	_, err = b.Done(tk.ID, verifier, "x", nil, nil)
+	_, err = b.Done(tk.ID, verifier, "x", []string{"c1"}, nil)
 	wantCode(t, err, ErrNotHolder)
 	x := must(b.Done(tk.ID, dev, "加了批量接口；单测通过", []string{"abc123"}, nil))
 	if x.Status != Verifying || x.Claim != nil || x.Commits[0] != "abc123" {
@@ -164,7 +164,7 @@ func TestBouncesEscalate(t *testing.T) {
 	tk := must(b.Create(Definition{Title: "反复失败"}, human, false))
 	for i := 1; i <= MaxBounces; i++ {
 		must(b.Take(tk.ID, dev, RoleDev, 0))
-		must(b.Done(tk.ID, dev, "试一下", nil, nil))
+		must(b.Done(tk.ID, dev, "试一下", []string{"c1"}, nil))
 		must(b.Take(tk.ID, verifier, RoleVerify, 0))
 		must(b.Back(tk.ID, verifier, "还是不对"))
 	}
@@ -196,7 +196,7 @@ func TestClaimExpiresAndRelease(t *testing.T) {
 		t.Fatal("expired claim is free again")
 	}
 	must(b.Take(tk.ID, verifier, RoleDev, time.Hour))
-	_, err := b.Done(tk.ID, dev, "late", nil, nil)
+	_, err := b.Done(tk.ID, dev, "late", []string{"c1"}, nil)
 	wantCode(t, err, ErrNotHolder)
 	if x := must(b.Release(tk.ID, verifier, "换别的做")); x.Status != Ready || x.Claim != nil {
 		t.Fatalf("released: %+v", x)
@@ -207,7 +207,7 @@ func TestVerifyNoneAndProjectDecision(t *testing.T) {
 	b, _ := newBoard(t)
 	tk := must(b.Create(Definition{Title: "改错字", Verify: VerifyNone}, human, false))
 	must(b.Take(tk.ID, dev, RoleDev, 0))
-	if x := must(b.Done(tk.ID, dev, "改了", nil, nil)); x.Status != Done {
+	if x := must(b.Done(tk.ID, dev, "改了", []string{"c1"}, nil)); x.Status != Done {
 		t.Fatalf("verify none goes to done: %+v", x)
 	}
 	d := must(b.Ask(Decision{Question: "F4 和 F5 是否调换顺序？"}, dispatch))
@@ -311,7 +311,7 @@ func TestHumanPassesVerifying(t *testing.T) {
 	b, _ := newBoard(t)
 	tk := must(b.Create(Definition{Title: "人直接验", Direction: []string{"F2"}, HumanVerify: true}, dispatch, false))
 	must(b.Take(tk.ID, dev, RoleDev, time.Hour))
-	must(b.Done(tk.ID, dev, "做完了", nil, nil))
+	must(b.Done(tk.ID, dev, "做完了", []string{"c1"}, nil))
 	must(b.Take(tk.ID, verifier, RoleVerify, time.Hour))
 
 	_, err := b.HumanReview([]Review{{Task: tk.ID, Pass: true}}, verifier)
@@ -324,7 +324,7 @@ func TestHumanPassesVerifying(t *testing.T) {
 
 	other := must(b.Create(Definition{Title: "人直接退回", Direction: []string{"F2"}}, dispatch, false))
 	must(b.Take(other.ID, dev, RoleDev, time.Hour))
-	must(b.Done(other.ID, dev, "做完了", nil, nil))
+	must(b.Done(other.ID, dev, "做完了", []string{"c1"}, nil))
 	res = must(b.HumanReview([]Review{{Task: other.ID, Pass: false, Note: "按钮没反应"}}, human))
 	if res[0].Status != Ready {
 		t.Fatalf("sent back by a person: %+v", res)

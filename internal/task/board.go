@@ -28,6 +28,9 @@ type Board struct {
 	// Direction is consulted when an agent creates a task. Without it, an
 	// agent task that names no direction item becomes a draft.
 	Direction DirectionCheck
+	// VerifyBacklog caps how many tasks may wait for agent verification
+	// before developers stop starting new work; 0 means DefaultVerifyBacklog.
+	VerifyBacklog int
 }
 
 func (b *Board) now() time.Time { return b.store.Now() }
@@ -94,6 +97,7 @@ func cleanDefinition(d *Definition) error {
 	default:
 		return errf(ErrInvalid, "verify must be agent or none")
 	}
+	cleanRefs(d)
 	return nil
 }
 
@@ -131,6 +135,9 @@ func (b *Board) Create(def Definition, actor Actor, draft bool) (*Task, error) {
 			if _, err := getTask(tx, b.project, def.Origin); err != nil {
 				return err
 			}
+		}
+		if err := checkDeps(tx, b.project, "", def.DependsOn); err != nil {
+			return err
 		}
 		var parent *Task
 		if def.Parent != "" {
@@ -273,9 +280,12 @@ func (b *Board) Edit(id string, def Definition, actor Actor, reason string) (*Ta
 	if err := cleanDefinition(&def); err != nil {
 		return nil, err
 	}
-	return b.mutate(id, actor, "edit", func(_ *sql.Tx, t *Task, e *Event) error {
+	return b.mutate(id, actor, "edit", func(tx *sql.Tx, t *Task, e *Event) error {
 		if !t.Status.Open() {
 			return errf(ErrState, "task %s is %s", id, t.Status)
+		}
+		if err := checkDeps(tx, b.project, id, def.DependsOn); err != nil {
+			return err
 		}
 		def.Parent = t.Parent
 		t.Definition = def
@@ -325,49 +335,10 @@ func (b *Board) Cancel(id string, actor Actor, reason string) (*Task, error) {
 }
 
 // Next returns the task the actor should work on in the given role, or nil.
-// Tasks the actor already holds come first, then by priority and age.
+// See NextFor.
 func (b *Board) Next(actor Actor, role Role) (*Task, error) {
-	var statuses []Status
-	switch role {
-	case RoleDev:
-		statuses = []Status{Ready, Developing}
-	case RoleVerify:
-		statuses = []Status{Verifying}
-	default:
-		return nil, errf(ErrInvalid, "next needs role dev or verify")
-	}
-	args := []any{b.project}
-	for _, s := range statuses {
-		args = append(args, string(s))
-	}
-	rows, err := b.store.db.Query("SELECT body FROM tasks WHERE project=? AND status IN ("+placeholders(len(statuses))+") ORDER BY priority DESC, created, id", args...)
-	if err != nil {
-		return nil, err
-	}
-	tasks, err := scanTasks(rows)
-	if err != nil {
-		return nil, err
-	}
-	stats, err := childStats(b.store.db, b.project)
-	if err != nil {
-		return nil, err
-	}
-	now := b.now()
-	var free *Task
-	for i := range tasks {
-		t := &tasks[i]
-		t.Children = stats[t.ID]
-		if t.Children != nil && t.Children.Open > 0 {
-			continue // waits for its subtasks
-		}
-		if t.heldBy(actor, role, now) {
-			return t, nil
-		}
-		if free == nil && !t.claimedByOther(actor, now) {
-			free = t
-		}
-	}
-	return free, nil
+	r, err := b.NextFor(actor, role, "")
+	return r.Task, err
 }
 
 // Take claims a task for a role. Taking again extends the claim. A ready
@@ -386,6 +357,9 @@ func (b *Board) Take(id string, actor Actor, role Role, hold time.Duration) (*Ta
 		}
 		switch {
 		case role == RoleDev && (t.Status == Ready || t.Status == Developing):
+			if err := b.noOpenDeps(tx, t); err != nil {
+				return err
+			}
 			t.Status = Developing
 		case role == RoleVerify && t.Status == Verifying:
 		default:
@@ -443,8 +417,19 @@ func (b *Board) finish(t *Task, brief *Brief) error {
 // Done reports development as finished. The summary is what changed, how it
 // was checked and what is still missing; commits are references only.
 func (b *Board) Done(id string, actor Actor, summary string, commits []string, brief *Brief) (*Task, error) {
-	if strings.TrimSpace(summary) == "" {
+	return b.DoneWith(id, actor, Finish{Summary: summary, Commits: commits, Brief: brief})
+}
+
+// DoneWith reports development as finished. The work has to be committed so
+// a verifier can check exactly that change; a task that changed no files says
+// so with NoCommit.
+func (b *Board) DoneWith(id string, actor Actor, f Finish) (*Task, error) {
+	if strings.TrimSpace(f.Summary) == "" {
 		return nil, errf(ErrInvalid, "summary is required")
+	}
+	f.Commits = appendNew(nil, f.Commits)
+	if len(f.Commits) == 0 && !f.NoCommit {
+		return nil, errf(ErrInvalid, "commit is required: commit the work on its branch, push it, and pass --commit (use --no-commit when the task changed no files)")
 	}
 	return b.mutate(id, actor, "done", func(_ *sql.Tx, t *Task, e *Event) error {
 		if t.Status != Developing {
@@ -453,22 +438,40 @@ func (b *Board) Done(id string, actor Actor, summary string, commits []string, b
 		if err := b.holding(t, actor, RoleDev); err != nil {
 			return err
 		}
-		t.Claim, t.Summary = nil, summary
-		t.Commits = appendNew(t.Commits, commits)
-		e.Note, e.Commits = summary, commits
+		t.Claim, t.Summary = nil, f.Summary
+		t.Commits = appendNew(t.Commits, f.Commits)
+		if br := strings.TrimSpace(f.Branch); br != "" {
+			t.Branch = br
+		}
+		e.Note, e.Commits = f.Summary, f.Commits
 		if t.Verify == VerifyAgent {
-			if brief != nil {
-				t.Brief = brief
+			if f.Brief != nil {
+				t.Brief = f.Brief
 			}
 			t.Status = Verifying
 			return nil
 		}
-		return b.finish(t, brief)
+		return b.finish(t, f.Brief)
 	})
 }
 
 // Pass records a successful agent verification.
 func (b *Board) Pass(id string, actor Actor, note string, brief *Brief) (*Task, error) {
+	return b.PassWith(id, actor, Verdict{Note: note, Brief: brief})
+}
+
+// PassWith records a successful agent verification with what was checked.
+// A failed check cannot pass: send the task back instead.
+func (b *Board) PassWith(id string, actor Actor, v Verdict) (*Task, error) {
+	if err := cleanVerdict(&v); err != nil {
+		return nil, err
+	}
+	for _, c := range v.Checks {
+		if c.Result == CheckFail {
+			return nil, errf(ErrInvalid, "check %q failed: send the task back with ael task back instead of passing it", c.Name)
+		}
+	}
+	note, brief := v.Note, v.Brief
 	return b.mutate(id, actor, "pass", func(tx *sql.Tx, t *Task, e *Event) error {
 		if t.Status != Verifying {
 			return errf(ErrState, "task %s is %s, not verifying", id, t.Status)
@@ -481,6 +484,7 @@ func (b *Board) Pass(id string, actor Actor, note string, brief *Brief) (*Task, 
 		}
 		t.Claim = nil
 		e.Note = note
+		b.record(t, actor, true, v)
 		return b.finish(t, brief)
 	})
 }
@@ -490,8 +494,16 @@ func (b *Board) Pass(id string, actor Actor, note string, brief *Brief) (*Task, 
 // task with Origin set instead. After MaxBounces the task waits for a
 // person to decide how to continue.
 func (b *Board) Back(id string, actor Actor, reason string) (*Task, error) {
+	return b.BackWith(id, actor, reason, Verdict{})
+}
+
+// BackWith sends a task back with the checks that led to it.
+func (b *Board) BackWith(id string, actor Actor, reason string, v Verdict) (*Task, error) {
 	if strings.TrimSpace(reason) == "" {
 		return nil, errf(ErrInvalid, "reason is required")
+	}
+	if err := cleanVerdict(&v); err != nil {
+		return nil, err
 	}
 	return b.mutate(id, actor, "back", func(tx *sql.Tx, t *Task, e *Event) error {
 		switch {
@@ -506,6 +518,7 @@ func (b *Board) Back(id string, actor Actor, reason string) (*Task, error) {
 		t.Claim = nil
 		t.Bounces++
 		e.Note = reason
+		b.record(t, actor, false, v)
 		t.Status = Ready
 		if t.Bounces >= MaxBounces {
 			return b.raiseBounceDecision(tx, t, reason)
